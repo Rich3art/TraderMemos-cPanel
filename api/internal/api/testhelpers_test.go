@@ -31,6 +31,7 @@ func testServerWithRegistration(t *testing.T, allowRegistration bool) *api.Serve
 	t.Helper()
 	conn, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
 	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 	require.NoError(t, db.Migrate(conn))
 	// NewForDriver (not store.New) so handlers exercise the TxRunner path.
 	q := store.NewForDriver(conn, "sqlite")
@@ -38,7 +39,7 @@ func testServerWithRegistration(t *testing.T, allowRegistration bool) *api.Serve
 	provider := marketdata.NewYahooProvider()
 	market := marketdata.NewService(q, provider)
 	return api.New(api.Deps{
-		JWT: j, Auth: auth.NewService(q, j, allowRegistration), Store: q, Trades: trades.NewService(q),
+		JWT: j, Auth: auth.NewService(q, j, allowRegistration), DB: conn, Driver: db.DriverSQLite, Store: q, Trades: trades.NewService(q),
 		Storage: storage.NewLocalDisk(filepath.Join(t.TempDir(), "attach")), AttachMaxBytes: 10 << 20,
 		Market: market,
 	})

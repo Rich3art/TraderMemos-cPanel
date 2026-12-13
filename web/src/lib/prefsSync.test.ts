@@ -51,7 +51,7 @@ describe("applyRemotePrefs", () => {
       timezone: "Asia/Tokyo",
       timeFormat: "h23",
       tradeDateBasis: "open",
-      displayCurrency: "HKD",
+      displayCurrency: "ZAR",
       maxScreenshotsPerTrade: 3,
     });
     const s = useDisplayPrefs.getState();
@@ -59,7 +59,7 @@ describe("applyRemotePrefs", () => {
     expect(s.timezone).toBe("Asia/Tokyo");
     expect(s.timeFormat).toBe("h23");
     expect(s.tradeDateBasis).toBe("open");
-    expect(s.displayCurrency).toBe("HKD");
+    expect(s.displayCurrency).toBe("ZAR");
     expect(useJournalPrefs.getState().maxScreenshotsPerTrade).toBe(3);
   });
 

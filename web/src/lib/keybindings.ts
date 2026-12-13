@@ -166,6 +166,7 @@ const HOTKEY_COMMAND_NAMES: Record<AppHotkeyId, string> = {
   "action-new-trade": "New trade",
   "action-new-setup": "New setup",
   "action-new-note": "New note",
+  "action-new-guide": "New guide",
   "tool-size": "Position size",
 };
 
@@ -194,6 +195,6 @@ export const HOTKEY_GROUPS: HotkeyGroup[] = [
       "nav-settings",
     ],
   },
-  { title: "Actions", ids: ["action-new-trade", "action-new-note", "action-new-setup"] },
+  { title: "Actions", ids: ["action-new-trade", "action-new-guide", "action-new-note", "action-new-setup"] },
   { title: "Tools", ids: ["palette", "tool-size"] },
 ];

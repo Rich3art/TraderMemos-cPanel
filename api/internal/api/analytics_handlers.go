@@ -17,6 +17,7 @@ func (s *Server) analyticsRoutes(g *echo.Group) {
 	g.GET("/analytics/equity-curve", s.handleEquityCurve)
 	g.GET("/analytics/daily", s.handleDaily)
 	g.GET("/analytics/breakdown", s.handleBreakdown)
+	g.GET("/analytics/playbooks", s.handlePlaybookAnalytics)
 	g.GET("/analytics/compliance", s.handleCompliance)
 	g.GET("/analytics/behavior", s.handleBehavior)
 	g.GET("/analytics/montecarlo", s.handleMonteCarlo)

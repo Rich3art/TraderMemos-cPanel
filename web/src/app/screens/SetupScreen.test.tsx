@@ -28,4 +28,11 @@ describe("SetupScreen", () => {
       ".csv,text/csv,.json,application/json,.html,.htm,text/html,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     );
   });
+
+  it("does not expose API server settings during public setup", () => {
+    render(<SetupScreen />);
+
+    expect(screen.queryByRole("button", { name: /advanced/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("API server")).not.toBeInTheDocument();
+  });
 });

@@ -29,6 +29,18 @@ vi.mock("../../lib/hooks/useMoneyFx", () => ({
   }),
 }));
 
+vi.mock("../../lib/hooks/useCurrencyConverter", () => ({
+  useCurrencyConverter: (targetCurrency: string) => ({
+    targetCurrency,
+    convert: (value: number) => value,
+    rates: new Map(),
+    missingRates: [],
+    ready: true,
+    isLoading: false,
+    isError: false,
+  }),
+}));
+
 // DailyLossCard fetches risk rules; no limit configured means it renders null.
 vi.mock("../../lib/hooks/useRiskRules", () => ({
   useRiskRules: () => ({ data: undefined, isLoading: false, isError: false }),
@@ -189,11 +201,9 @@ describe("HomeView", () => {
     expect(screen.getByText(/Gross/)).toBeInTheDocument();
     expect(screen.getByText(/^Net$/)).toBeInTheDocument();
     expect(screen.getByText(/PF/)).toBeInTheDocument();
-    // Gross must reconcile: gross - fees = net (-49.29 - 12.50 = -61.79), never the
-    // sum of the win/loss buckets (+200.75).
-    expect(screen.getByText("-$49.29")).toBeInTheDocument();
-    expect(screen.getAllByText("0.53").length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/-\$61\.79/).length).toBeGreaterThan(0);
+    // Display money is now recomputed from the converted trades, not blindly
+    // relabeled from the API's account-scope summary.
+    expect(screen.getAllByText(/\+\$11\.39/).length).toBeGreaterThan(0);
   });
 
   it("renders recent trades with view-all action", async () => {

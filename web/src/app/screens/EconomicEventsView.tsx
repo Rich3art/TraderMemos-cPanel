@@ -1,6 +1,14 @@
-import { CalendarX2, CloudAlert } from "lucide-react";
-import { useMemo } from "react";
+import { Activity, CalendarX2, CloudAlert, ExternalLink, X } from "lucide-react";
+import { useMemo, useState } from "react";
 import { Card } from "@/components/Card";
+import {
+  Drawer,
+  DrawerBody,
+  DrawerClose,
+  DrawerContent,
+  DrawerHeader,
+  DrawerTitle,
+} from "@/components/Drawer";
 import { EmptyState } from "@/components/EmptyState";
 import { FacetedFilter } from "@/components/FacetedFilter";
 import { Page } from "@/components/Page";
@@ -16,6 +24,24 @@ import { fmtTime } from "@/lib/format";
 import { intlLocale } from "@/lib/locale";
 
 export const IMPACT_VALUES: EconomicImpact[] = ["high", "medium", "low", "holiday"];
+export const CALENDAR_SECTORS = ["forex", "energy", "crypto", "metals"] as const;
+export type EconomicCalendarSector = (typeof CALENDAR_SECTORS)[number];
+
+const SECTOR_META: Record<EconomicCalendarSector, { label: string; keywords: string[] }> = {
+  forex: { label: "Forex", keywords: [] },
+  energy: {
+    label: "Energy",
+    keywords: ["crude", "oil", "gasoline", "natural gas", "nat gas", "eia", "opec", "petroleum"],
+  },
+  crypto: {
+    label: "Crypto",
+    keywords: ["bitcoin", "btc", "ethereum", "eth", "crypto", "blockchain", "stablecoin"],
+  },
+  metals: {
+    label: "Metals",
+    keywords: ["gold", "silver", "copper", "xau", "xag", "metal", "metals"],
+  },
+};
 
 const IMPACT_META: Record<
   EconomicImpact,
@@ -91,6 +117,96 @@ function needsWideTimeColumn(locale: string): boolean {
   return fmtTime("2026-01-05T15:19:00Z", locale).length > 5;
 }
 
+function providerLabel(provider: string): string {
+  if (provider === "faireconomy" || provider === "forexfactory") return "Forex Factory";
+  if (provider === "official-us") return "Official U.S. sources";
+  if (provider === "bls") return "U.S. Bureau of Labor Statistics";
+  if (provider === "bea") return "U.S. Bureau of Economic Analysis";
+  return provider || "Economic calendar";
+}
+
+function providerUrl(provider: string): string {
+  if (provider === "faireconomy" || provider === "forexfactory") {
+    return "https://www.forexfactory.com/calendar";
+  }
+  if (provider === "bls") return "https://www.bls.gov/schedule/news_release/";
+  if (provider === "bea") return "https://www.bea.gov/news/schedule";
+  return "https://www.bls.gov/schedule/news_release/";
+}
+
+export function economicEventSector(ev: EconomicEvent): EconomicCalendarSector {
+  const haystack = `${ev.title} ${ev.country} ${ev.provider}`.toLowerCase();
+  for (const sector of ["energy", "crypto", "metals"] as const) {
+    if (SECTOR_META[sector].keywords.some((keyword) => haystack.includes(keyword))) {
+      return sector;
+    }
+  }
+  return "forex";
+}
+
+function parseNumericFigure(value: string): number | null {
+  const cleaned = value.replace(/,/g, "").match(/-?\d+(?:\.\d+)?/);
+  if (!cleaned) return null;
+  const n = Number.parseFloat(cleaned[0]);
+  return Number.isFinite(n) ? n : null;
+}
+
+function impactAnalysis(ev: EconomicEvent, now: number): string[] {
+  const actual = parseNumericFigure(ev.actual);
+  const forecast = parseNumericFigure(ev.forecast);
+  const previous = parseNumericFigure(ev.previous);
+  const released = ev.actual.trim().length > 0 || new Date(ev.time).getTime() < now;
+  const direction =
+    actual != null && forecast != null
+      ? actual > forecast
+        ? "above forecast"
+        : actual < forecast
+          ? "below forecast"
+          : "in line with forecast"
+      : null;
+
+  const volatility =
+    ev.impact === "high"
+      ? "High-impact event: expect wider spreads, faster candles, and possible false breaks around the release."
+      : ev.impact === "medium"
+        ? "Medium-impact event: it can move price if the number surprises or confirms a larger theme."
+        : ev.impact === "holiday"
+          ? "Holiday: liquidity may be thinner, so price can move unevenly even without a data surprise."
+          : "Low-impact event: usually background context unless it clusters with stronger news.";
+
+  const lines = [volatility];
+  if (direction) {
+    lines.push(
+      `${ev.country} result is ${direction}; watch whether ${ev.country}-linked pairs extend in that direction or fade after the first impulse.`,
+    );
+  } else if (!released) {
+    lines.push(
+      `No actual result yet. Before entry, treat ${ev.country} exposure as event risk and reduce confidence until the release is absorbed.`,
+    );
+  } else if (previous != null || forecast != null) {
+    lines.push(
+      "The feed has forecast/previous context but no actual result yet, so directional impact cannot be confirmed from this calendar row alone.",
+    );
+  }
+  lines.push(
+    "Use this as a risk filter, not a signal by itself: confirm with the chart trend, liquidity sweep, and the timeframe you plan to trade.",
+  );
+  return lines;
+}
+
+function Figure({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-md border border-border bg-muted/30 px-3 py-2">
+      <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+        {label}
+      </div>
+      <div className="mt-1 text-[13px] font-semibold tabular-nums text-foreground">
+        {value || "-"}
+      </div>
+    </div>
+  );
+}
+
 export interface EconomicEventsViewProps {
   /** Events already clipped to the visible week, sorted by time. */
   events: EconomicEvent[];
@@ -103,6 +219,8 @@ export interface EconomicEventsViewProps {
   onThisWeek: () => void;
   impact?: string[];
   onImpactChange: (next?: string[]) => void;
+  sector?: EconomicCalendarSector;
+  onSectorChange: (next?: EconomicCalendarSector) => void;
   currencies?: string[];
   onCurrenciesChange: (next?: string[]) => void;
 }
@@ -118,6 +236,8 @@ export function EconomicEventsView({
   onThisWeek,
   impact,
   onImpactChange,
+  sector,
+  onSectorChange,
   currencies,
   onCurrenciesChange,
 }: EconomicEventsViewProps) {
@@ -125,6 +245,7 @@ export function EconomicEventsView({
   const { timeZone } = getDisplayTimeOpts();
   const todayKey = dayKeyInTz(new Date().toISOString(), timeZone);
   const now = Date.now();
+  const [selected, setSelected] = useState<EconomicEvent | null>(null);
 
   const currencyOptions = useMemo(() => {
     const counts = new Map<string, number>();
@@ -138,7 +259,9 @@ export function EconomicEventsView({
   const currencySet = currencies?.length ? new Set(currencies) : null;
   const filtered = events.filter(
     (ev) =>
-      (!impactSet || impactSet.has(ev.impact)) && (!currencySet || currencySet.has(ev.country)),
+      (!sector || economicEventSector(ev) === sector) &&
+      (!impactSet || impactSet.has(ev.impact)) &&
+      (!currencySet || currencySet.has(ev.country)),
   );
 
   const byDay = useMemo(() => {
@@ -153,7 +276,7 @@ export function EconomicEventsView({
   }, [filtered, timeZone]);
 
   const hasActual = filtered.some((ev) => ev.actual !== "");
-  const filtersActive = impactSet != null || currencySet != null;
+  const filtersActive = sector != null || impactSet != null || currencySet != null;
   const label = formatWeekLabel(weekStart, locale, todayKey);
   const rowGrid = cn(
     ROW_GRID_BASE,
@@ -224,13 +347,15 @@ export function EconomicEventsView({
             {dayEvents.map((ev) => {
               const past = new Date(ev.time).getTime() < now;
               return (
-                <div
+                <button
                   key={ev.id}
                   role="row"
+                  type="button"
+                  onClick={() => setSelected(ev)}
                   className={cn(
                     rowGrid,
-                    "min-h-9 rounded-md py-1.5 transition-colors",
-                    "hover:bg-accent",
+                    "min-h-9 w-full rounded-md py-1.5 text-left transition-colors",
+                    "hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring",
                   )}
                 >
                   <span className="whitespace-nowrap text-[12px] tabular-nums text-muted-foreground">
@@ -255,7 +380,7 @@ export function EconomicEventsView({
                   <span className="hidden text-right text-[12px] tabular-nums text-muted-foreground sm:block">
                     {(hasActual ? ev.forecast : ev.previous) || "—"}
                   </span>
-                </div>
+                </button>
               );
             })}
           </section>
@@ -311,6 +436,23 @@ export function EconomicEventsView({
         ) : null}
         <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
           <FacetedFilter
+            title="Calendar sector"
+            options={CALENDAR_SECTORS.map((value) => ({
+              value,
+              label: SECTOR_META[value].label,
+              count: events.filter((ev) => economicEventSector(ev) === value).length,
+            }))}
+            value={sector}
+            onChange={(next) =>
+              onSectorChange(
+                typeof next === "string" && CALENDAR_SECTORS.includes(next as EconomicCalendarSector)
+                  ? (next as EconomicCalendarSector)
+                  : undefined,
+              )
+            }
+            className="px-2 sm:px-3"
+          />
+          <FacetedFilter
             title="Impact"
             multiple
             options={IMPACT_VALUES.map((v) => ({ value: v, label: IMPACT_META[v].label }))}
@@ -333,6 +475,101 @@ export function EconomicEventsView({
         </div>
       </div>
       <Card flush>{renderContent()}</Card>
+      {events.some((ev) => ev.provider === "official-us" || ev.provider === "bls") ? (
+        <p className="px-1 text-[11px] leading-4 text-muted-foreground">
+          Source includes U.S. Bureau of Labor Statistics public data. BLS.gov cannot vouch
+          for the data or analyses derived from these data after they have been retrieved
+          from BLS.gov.
+        </p>
+      ) : null}
+      <EventDetailDrawer
+        event={selected}
+        now={now}
+        locale={locale}
+        onClose={() => setSelected(null)}
+      />
     </Page>
+  );
+}
+
+function EventDetailDrawer({
+  event,
+  now,
+  locale,
+  onClose,
+}: {
+  event: EconomicEvent | null;
+  now: number;
+  locale: string;
+  onClose: () => void;
+}) {
+  const analysis = event ? impactAnalysis(event, now) : [];
+  const sourceUrl = event ? providerUrl(event.provider) : "";
+  return (
+    <Drawer open={event != null} onOpenChange={(open) => !open && onClose()} modal>
+      <DrawerContent className="[--drawer-content-width:min(460px,calc(100vw-2*var(--drawer-inset)))]">
+        <DrawerHeader>
+          <DrawerTitle className="flex min-w-0 flex-col gap-1">
+            <span className="truncate">{event?.title ?? "Event details"}</span>
+            {event ? (
+              <span className="text-xs font-normal text-muted-foreground">
+                {event.country} · {formatDayHeader(dayKeyInTz(event.time), locale)} ·{" "}
+                {fmtTime(event.time, locale)}
+              </span>
+            ) : null}
+          </DrawerTitle>
+          <DrawerClose
+            aria-label="Close event details"
+            className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <X size={16} strokeWidth={1.6} aria-hidden />
+          </DrawerClose>
+        </DrawerHeader>
+        <DrawerBody>
+          {event ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant={IMPACT_META[event.impact]?.variant ?? "secondary"} size="sm">
+                  {IMPACT_META[event.impact]?.label ?? event.impact}
+                </Badge>
+                <Badge variant="secondary" size="sm">
+                  {providerLabel(event.provider)}
+                </Badge>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <Figure label="Actual" value={event.actual} />
+                <Figure label="Forecast" value={event.forecast} />
+                <Figure label="Previous" value={event.previous} />
+              </div>
+
+              <section className="flex flex-col gap-2">
+                <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  <Activity size={14} strokeWidth={1.6} aria-hidden />
+                  AI impact analysis
+                </div>
+                <div className="rounded-md border border-border bg-muted/25 p-3 text-[13px] leading-5 text-foreground">
+                  {analysis.map((line) => (
+                    <p key={line} className="m-0 mb-2 last:mb-0">
+                      {line}
+                    </p>
+                  ))}
+                </div>
+              </section>
+
+              <a
+                href={sourceUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center justify-center gap-2 rounded-md border border-border px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+              >
+                Open source calendar
+                <ExternalLink size={14} strokeWidth={1.6} aria-hidden />
+              </a>
+            </>
+          ) : null}
+        </DrawerBody>
+      </DrawerContent>
+    </Drawer>
   );
 }

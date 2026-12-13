@@ -3,8 +3,10 @@ import { Menu } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { useLocale } from "@/i18n";
+import { useMe } from "@/lib/hooks/useMe";
 import { navLabel } from "@/lib/locale";
 import { isRouteActive, PRIMARY_NAV, type NavItem } from "@/lib/navItems";
+import { canOpenRoute } from "@/lib/permissions";
 import { useUI } from "@/lib/ui";
 import { CreateMenu } from "./CreateMenu";
 import { Button } from "./ui/button";
@@ -101,8 +103,6 @@ function MoreButton({ label }: { label: string }) {
   );
 }
 
-const TAB_ITEMS = PRIMARY_NAV.filter((item) => item.to !== "/reports");
-
 /**
  * Floating bottom navigation for phone widths (<768px) — the AppNav rail is
  * `hidden` there (see AppNav.tsx). Content scrolls *under* the opaque capsule
@@ -116,13 +116,17 @@ export function MobileTabBar() {
   const { locale } = useLocale();
   const label = (key: Parameters<typeof navLabel>[1]) => navLabel(locale, key);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const split = Math.ceil(TAB_ITEMS.length / 2);
+  const me = useMe();
+  const tabItems = PRIMARY_NAV.filter(
+    (item) => item.to !== "/reports" && canOpenRoute(me.data, item.to),
+  );
+  const split = Math.ceil(tabItems.length / 2);
 
   const navRef = useRef<HTMLElement>(null);
   const itemRefs = useRef(new Map<string, HTMLAnchorElement>());
   const [pill, setPill] = useState({ left: 0, top: 0, width: 0, height: 0, ready: false });
 
-  const activeItem = TAB_ITEMS.find((item) => isRouteActive(pathname, item.to));
+  const activeItem = tabItems.find((item) => isRouteActive(pathname, item.to));
 
   // Measured rather than per-tab backgrounds so one element travels between
   // tabs. Runs before paint, so the first placement never animates in from 0.
@@ -190,7 +194,7 @@ export function MobileTabBar() {
           }}
         />
 
-        {TAB_ITEMS.slice(0, split).map((item) => (
+        {tabItems.slice(0, split).map((item) => (
           <TabLink
             key={item.to}
             item={item}
@@ -203,7 +207,7 @@ export function MobileTabBar() {
           />
         ))}
         <CreateMenu variant="fab" />
-        {TAB_ITEMS.slice(split).map((item) => (
+        {tabItems.slice(split).map((item) => (
           <TabLink
             key={item.to}
             item={item}

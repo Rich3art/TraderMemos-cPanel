@@ -12,6 +12,11 @@ SELECT * FROM cash_transactions
 WHERE user_id = ? AND trade_id = ?
 ORDER BY occurred_at;
 
+-- name: GetCashTransactionByImportBatch :one
+SELECT * FROM cash_transactions
+WHERE user_id = ? AND account_id = ? AND import_batch_id = ?
+LIMIT 1;
+
 -- name: DeleteCashTransaction :execrows
 DELETE FROM cash_transactions WHERE id = ? AND user_id = ?;
 

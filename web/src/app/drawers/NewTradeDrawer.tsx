@@ -1,4 +1,5 @@
 import { Trans } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -64,7 +65,11 @@ import { useToastManager } from "@/components/Toast";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { attachmentsApi } from "@/lib/api/attachments";
 import { cashApi } from "@/lib/api/cash";
+import type { InstrumentSpec } from "@/lib/api/instrumentSpecs";
+import { instrumentSpecsApi } from "@/lib/api/instrumentSpecs";
 import type { TradeExtract } from "@/lib/api/ocr";
+import { aiSignalsApi } from "@/lib/api/aiSignals";
+import { tradeIdeasApi } from "@/lib/api/tradeIdeas";
 import { tradesApi } from "@/lib/api/trades";
 import { parseAmountToNumber } from "@/lib/amountInput";
 import { cn } from "@/lib/cn";
@@ -75,15 +80,20 @@ import {
   CUSTOM_PRESET_ID,
   FUTURES_PRESETS,
   multiplierForPreset,
-  presetIdForSymbol,
 } from "@/lib/futuresPresets";
 import { capScreenshots, useJournalPrefs } from "@/lib/journalPrefs";
+import { MARKET_LABELS, marketDefaultsForSymbol } from "@/lib/marketInference";
+import { tradingSessionNameAt } from "@/lib/marketSessions";
 import {
   buildStructuredJournalNotes,
   computeInitialRisk,
   parseJournalNotes,
   weightedAvgEntry,
 } from "@/lib/newTradeJournal";
+import {
+  calculatePositionSizing,
+  type PositionSizingMode,
+} from "@/lib/positionSizing";
 import {
   defaultNewTradeFormValues,
   emptyExecutionRow,
@@ -136,13 +146,6 @@ import { listTradeTemplates, saveTradeTemplate, type TradeTemplate } from "@/lib
 import { isImportPreviewEditId } from "@/lib/importTradePreview";
 import { useUI } from "@/lib/ui";
 
-const MARKETS = [
-  { value: "stock", label: "STOCK" },
-  { value: "option", label: "OPTION" },
-  { value: "crypto", label: "CRYPTO" },
-  { value: "future", label: "FUTURES" },
-  { value: "forex", label: "FOREX" },
-];
 const EMOTION_OPTIONS: MultiSelectOption[] = EMOTIONAL_STATES.map((s) => ({ value: s, label: s }));
 /**
  * Fill rows become a table only once the card can show every column in full —
@@ -199,6 +202,11 @@ type NewTradeFormApi = ReturnType<typeof createNewTradeFormProbe>;
 
 function num(value: string) {
   return parseAmountToNumber(value);
+}
+
+function executionSideForAddedRow(block: SymbolTradeBlock): "buy" | "sell" {
+  if (block.rows.length === 0) return block.side === "long" ? "buy" : "sell";
+  return block.side === "long" ? "sell" : "buy";
 }
 
 /**
@@ -477,12 +485,262 @@ function blockPnlPreview(block: SymbolTradeBlock) {
   };
 }
 
+const POSITION_SIZING_MODES: Array<{ value: PositionSizingMode; label: string }> = [
+  { value: "risk_pct", label: "Risk %" },
+  { value: "units", label: "Units" },
+  { value: "risk_amount", label: "Risk amount" },
+  { value: "margin_amount", label: "Margin amount" },
+  { value: "margin_pct", label: "Margin %" },
+];
+
+function metricValue(value: number | null, format: (n: number) => string) {
+  return value == null ? "—" : format(value);
+}
+
+function PositionSizingCalculator({
+  block,
+  base,
+  form,
+  currency,
+  locale,
+  accountBalance,
+  entryPrice,
+  entryQty,
+  multiplier,
+}: {
+  block: SymbolTradeBlock;
+  base: `trades[${number}]`;
+  form: NewTradeFormApi;
+  currency: string;
+  locale: string;
+  accountBalance: number | null;
+  entryPrice: number | null;
+  entryQty: number | null;
+  multiplier: number;
+}) {
+  const symbol = block.symbol.trim().toUpperCase();
+  const specQ = useQuery({
+    queryKey: ["instrument-spec", symbol, block.market],
+    queryFn: () => instrumentSpecsApi.get({ symbol, instrument_type: block.market }),
+    enabled: Boolean(symbol),
+    retry: false,
+  });
+  const spec: InstrumentSpec | null = specQ.data ?? null;
+  const [mode, setMode] = useState<PositionSizingMode>("risk_pct");
+  const [riskPercent, setRiskPercent] = useState("1");
+  const [riskAmount, setRiskAmount] = useState("");
+  const [units, setUnits] = useState("");
+  const [marginAmount, setMarginAmount] = useState("");
+  const [marginPercent, setMarginPercent] = useState("");
+  const stopPrice = num(block.stop);
+  const targetPrice = num(block.target);
+  const result = useMemo(
+    () =>
+      calculatePositionSizing({
+        mode,
+        side: block.side,
+        accountBalance,
+        entryPrice,
+        stopPrice,
+        takeProfitPrice: targetPrice,
+        units: mode === "units" ? num(units) : entryQty,
+        riskPercent: num(riskPercent),
+        riskAmount: num(riskAmount),
+        marginAmount: num(marginAmount),
+        marginPercent: num(marginPercent),
+        multiplier,
+        tickSize: spec?.tick_size ?? null,
+        tickValue: spec?.tick_value ?? null,
+      }),
+    [
+      accountBalance,
+      block.side,
+      entryPrice,
+      entryQty,
+      marginAmount,
+      marginPercent,
+      mode,
+      multiplier,
+      riskAmount,
+      riskPercent,
+      spec?.tick_size,
+      spec?.tick_value,
+      stopPrice,
+      targetPrice,
+      units,
+    ],
+  );
+  const openSide = block.side === "long" ? "buy" : "sell";
+  const openRowIndex = block.rows.findIndex((row) => row.side === openSide);
+
+  function applyUnits() {
+    if (result.units == null || openRowIndex < 0) return;
+    form.setFieldValue(
+      `${base}.rows[${openRowIndex}].quantity` as never,
+      String(result.units) as never,
+    );
+  }
+
+  const money = (value: number) => fmtMoney(value, currency, locale);
+  const pct = (value: number) => `${value.toFixed(value >= 10 ? 2 : 4)}%`;
+  const plain = (value: number) => value.toLocaleString(locale, { maximumFractionDigits: 6 });
+
+  return (
+    <Collapsible
+      defaultOpen
+      className="rounded-md border border-border bg-muted/25 p-3 @container/calculator"
+      render={<section aria-label="Risk and position size calculator" />}
+    >
+      <CollapsibleTrigger className="w-full items-center gap-2 text-left">
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-[12px] font-semibold tracking-wide">Risk / position size</span>
+          <span className="truncate text-[10px] font-normal text-muted-foreground">
+            {metricValue(result.monetaryRisk, money)} risk ·{" "}
+            {result.riskReward == null ? "—" : `${result.riskReward.toFixed(2)}R`} reward
+          </span>
+        </span>
+        <CollapsibleChevron />
+      </CollapsibleTrigger>
+      <CollapsibleContent animation="fade">
+        <div className="mt-3 flex flex-col gap-3">
+          <Field label="Calculation mode">
+            <NativeSelect
+              aria-label="Position sizing calculation mode"
+              value={mode}
+              onChange={(event) => setMode(event.target.value as PositionSizingMode)}
+              className={fieldTextClass}
+              wrapperClassName="w-full"
+            >
+              {POSITION_SIZING_MODES.map((option) => (
+                <NativeSelectOption key={option.value} value={option.value}>
+                  {option.label}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
+          <div className="grid grid-cols-2 gap-3 @min-[38rem]/calculator:grid-cols-5">
+            <Field label="Risk %">
+              <AmountInput
+                aria-label="Risk percent"
+                value={riskPercent}
+                onValueChange={setRiskPercent}
+                placeholder="1"
+                compact
+              />
+            </Field>
+            <Field label={`Risk ${currency}`}>
+              <AmountInput
+                aria-label="Risk amount"
+                value={riskAmount}
+                onValueChange={setRiskAmount}
+                placeholder="Amount"
+                compact
+              />
+            </Field>
+            <Field label="Units">
+              <AmountInput
+                aria-label="Calculator units"
+                value={units}
+                onValueChange={setUnits}
+                placeholder={entryQty != null ? String(entryQty) : "Units"}
+                compact
+              />
+            </Field>
+            <Field label={`Margin ${currency}`}>
+              <AmountInput
+                aria-label="Margin amount"
+                value={marginAmount}
+                onValueChange={setMarginAmount}
+                placeholder="Amount"
+                compact
+              />
+            </Field>
+            <Field label="Margin %">
+              <AmountInput
+                aria-label="Margin percent"
+                value={marginPercent}
+                onValueChange={setMarginPercent}
+                placeholder="Percent"
+                compact
+              />
+            </Field>
+          </div>
+          <div className="grid grid-cols-2 gap-2 @min-[38rem]/calculator:grid-cols-4">
+            <CalcMetric label="Balance" value={metricValue(result.accountBalance, money)} />
+            <CalcMetric label="Entry" value={metricValue(result.entryPrice, plain)} />
+            <CalcMetric label="Stop" value={metricValue(result.stopPrice, plain)} />
+            <CalcMetric label="Take profit" value={metricValue(result.takeProfitPrice, plain)} />
+            <CalcMetric label="Units" value={metricValue(result.units, plain)} />
+            <CalcMetric label="Risk" value={metricValue(result.monetaryRisk, money)} />
+            <CalcMetric label="Risk %" value={metricValue(result.riskPercent, pct)} />
+            <CalcMetric label="Potential profit" value={metricValue(result.potentialProfit, money)} />
+            <CalcMetric
+              label="Risk-to-reward"
+              value={result.riskReward == null ? "—" : `1:${result.riskReward.toFixed(2)}`}
+            />
+            <CalcMetric label="Margin" value={metricValue(result.marginAmount, money)} />
+            <CalcMetric label="Margin %" value={metricValue(result.marginPercent, pct)} />
+            <CalcMetric label="Notional" value={metricValue(result.notional, money)} />
+            <CalcMetric
+              label="Leverage"
+              value={result.leverage == null ? "—" : `${result.leverage.toFixed(2)}x`}
+            />
+            <CalcMetric
+              label="Value model"
+              value={
+                result.valueModel === "tick_value"
+                  ? `Broker tick (${spec?.currency || currency})`
+                  : "Multiplier"
+              }
+            />
+          </div>
+          {!spec && symbol ? (
+            <div className="rounded-md border border-border bg-background/30 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
+              No broker instrument spec is stored for this symbol yet. The calculator is using
+              multiplier math until MT4/MT5 syncs real tick size and tick value.
+            </div>
+          ) : null}
+          {result.issues.length > 0 ? (
+            <div className="rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-200">
+              {result.issues.join(" ")}
+            </div>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={result.units == null || openRowIndex < 0}
+            onClick={applyUnits}
+            className="self-start text-sm"
+          >
+            Apply units
+          </Button>
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function CalcMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0 rounded-md border border-border bg-background/40 px-2.5 py-2">
+      <div className="truncate text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
+        {label}
+      </div>
+      <div className="mt-1 truncate text-[12px] font-semibold tabular-nums text-foreground">
+        {value}
+      </div>
+    </div>
+  );
+}
+
 function SymbolCard({
   form,
   block,
   index,
   currency,
   locale,
+  accountBalance,
   removable,
   pending,
   setups,
@@ -499,6 +757,7 @@ function SymbolCard({
   index: number;
   currency: string;
   locale: string;
+  accountBalance: number | null;
   removable: boolean;
   pending: boolean;
   setups: Array<{ id: string; name: string }>;
@@ -562,6 +821,17 @@ function SymbolCard({
   );
   const set = <K extends keyof SymbolTradeBlock>(key: K, value: SymbolTradeBlock[K]) =>
     form.setFieldValue(`${base}.${key}` as never, value as never);
+  const applySymbol = (rawSymbol: string) => {
+    const symbol = rawSymbol.toUpperCase();
+    const defaults = marketDefaultsForSymbol(symbol);
+    form.setFieldValue(`${base}.symbol` as never, symbol as never);
+    set("market", defaults.market);
+    set("futuresPresetId", defaults.futuresPresetId);
+    set("multiplier", defaults.multiplier);
+    set("option_right", defaults.option_right);
+    set("option_strike", defaults.option_strike);
+    set("option_expiry", defaults.option_expiry);
+  };
   const dropRow = (predicate: (row: ExecutionRow, rowIndex: number) => boolean) => {
     const next = block.rows.filter((row, rowIndex) => !predicate(row, rowIndex));
     if (next.length) form.setFieldValue(`${base}.rows` as never, next as never);
@@ -658,35 +928,18 @@ function SymbolCard({
         <div className="relative z-[1] flex flex-col gap-4">
           <div className="grid grid-cols-2 items-start gap-3 @min-[38rem]/symbol:grid-cols-4">
             <Field label="Market">
-              <NativeSelect
-                aria-label={`Market symbol ${index + 1}`}
-                value={block.market}
-                onChange={(e) => {
-                  const market = e.target.value;
-                  const next = market === "futures" ? "future" : market;
-                  set("market", next);
-                  if (next === "option") {
-                    set("multiplier", "100");
-                    if (!block.option_right) set("option_right", "call");
-                  } else if (next === "future") {
-                    set("futuresPresetId", presetIdForSymbol(block.symbol));
-                    set("multiplier", String(multiplierForPreset(presetIdForSymbol(block.symbol))));
-                  } else {
-                    set("multiplier", "1");
-                    set("option_right", "");
-                    set("option_strike", "");
-                    set("option_expiry", "");
-                  }
-                }}
-                className={fieldTextClass}
-                wrapperClassName="w-full"
+              <div
+                aria-label={`Auto market symbol ${index + 1}`}
+                className={cn(
+                  fieldInputClass,
+                  "flex items-center justify-between gap-2 px-2.5 text-[12px] font-semibold tracking-widest",
+                )}
               >
-                {MARKETS.map((m) => (
-                  <NativeSelectOption key={m.value} value={m.value}>
-                    {m.label}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+                <span>{MARKET_LABELS[block.market as keyof typeof MARKET_LABELS] ?? "STOCK"}</span>
+                <span className="text-[10px] font-medium tracking-normal text-muted-foreground">
+                  Auto
+                </span>
+              </div>
             </Field>
             {block.market === "future" && (
               <Field label="Contract">
@@ -718,9 +971,7 @@ function SymbolCard({
                     aria-label={`Symbol${suffix}`}
                     value={field.state.value as string}
                     onChange={(e) => {
-                      field.handleChange(e.target.value.toUpperCase() as never);
-                      if (block.market === "future")
-                        set("futuresPresetId", presetIdForSymbol(e.target.value));
+                      applySymbol(e.target.value);
                     }}
                     onBlur={field.handleBlur}
                     placeholder="Ticker"
@@ -902,7 +1153,14 @@ function SymbolCard({
                             <DateTimePicker
                               aria-label={`Date/time symbol ${index + 1} row ${rowIndex + 1}`}
                               value={field.state.value as string}
-                              onChange={(v) => field.handleChange(v as never)}
+                              onChange={(v) => {
+                                field.handleChange(v as never);
+                                if (block.session) return;
+                                const detected = tradingSessionNameAt(new Date(v));
+                                if (detected) {
+                                  form.setFieldValue(`${base}.session` as never, detected as never);
+                                }
+                              }}
                               compact
                             />
                           )}
@@ -1033,7 +1291,7 @@ function SymbolCard({
                   aria-label={`Add execution row symbol ${index + 1}`}
                   onClick={() =>
                     rowsField.pushValue(
-                      emptyExecutionRow(block.side === "long" ? "buy" : "sell", {
+                      emptyExecutionRow(executionSideForAddedRow(block), {
                         option_right: block.option_right,
                         strike: block.option_strike,
                         expiry: block.option_expiry,
@@ -1052,6 +1310,17 @@ function SymbolCard({
             currency={currency}
             locale={locale}
             initialRisk={risk}
+          />
+          <PositionSizingCalculator
+            block={block}
+            base={base}
+            form={form}
+            currency={currency}
+            locale={locale}
+            accountBalance={accountBalance}
+            entryPrice={entry?.avg ?? null}
+            entryQty={entry?.qty ?? null}
+            multiplier={multiplier}
           />
 
           <SymbolExtrasAccordion
@@ -1181,6 +1450,8 @@ function SymbolCard({
                     aria-label={`Entry reason${suffix}`}
                     value={block.entryReason}
                     onChange={(e) => set("entryReason", e.target.value)}
+                    templates
+                    onTemplateApply={(value) => set("entryReason", value)}
                     rows={2}
                     placeholder="Why did you enter?"
                   />
@@ -1194,6 +1465,8 @@ function SymbolCard({
                     aria-label={`Exit reason${suffix}`}
                     value={block.exitReason}
                     onChange={(e) => set("exitReason", e.target.value)}
+                    templates
+                    onTemplateApply={(value) => set("exitReason", value)}
                     rows={2}
                     placeholder="Why did you exit?"
                   />
@@ -1207,6 +1480,8 @@ function SymbolCard({
                     aria-label={`Review notes${suffix}`}
                     value={block.reviewNotes}
                     onChange={(e) => set("reviewNotes", e.target.value)}
+                    templates
+                    onTemplateApply={(value) => set("reviewNotes", value)}
                     rows={3}
                     placeholder="What would you do differently?"
                   />
@@ -1327,6 +1602,8 @@ export function NewTradeDrawer() {
   const fillFileRef = useRef<HTMLInputElement>(null);
   const wasOpen = useRef(false);
   const prefilledEditId = useRef<string | null>(null);
+  const prefilledIdeaId = useRef<string | null>(null);
+  const prefilledSignalId = useRef<string | null>(null);
   const locale = getIntlLocale(getStoredLocale());
   const defaultValuesRef = useRef(defaultNewTradeFormValues());
   const form = useForm({
@@ -1502,6 +1779,22 @@ export function NewTradeDrawer() {
               target_price: num(block.target) ?? undefined,
               stop_price: num(block.stop) ?? undefined,
             });
+            if (prefilledIdeaId.current) {
+              await tradeIdeasApi.update(prefilledIdeaId.current, {
+                symbol: block.symbol.trim().toUpperCase(),
+                direction: block.side,
+                status: "entered",
+                converted_trade_id: id,
+              });
+            }
+            if (prefilledSignalId.current) {
+              await aiSignalsApi.update(prefilledSignalId.current, {
+                symbol: block.symbol.trim().toUpperCase(),
+                direction: block.side,
+                status: "converted",
+                converted_trade_id: id,
+              });
+            }
             for (const file of capScreenshots(pendingFilesByKey[block.key] ?? [], maxScreenshots)) {
               const fd = new FormData();
               fd.append("file", file);
@@ -1618,6 +1911,8 @@ export function NewTradeDrawer() {
     form.reset(defaultNewTradeFormValues());
     setPendingFilesByKey({});
     setRemovingKey(null);
+    prefilledIdeaId.current = null;
+    prefilledSignalId.current = null;
     setOcrExtract(null);
     setOcrWarnings([]);
     setScanFiles(null);
@@ -1628,17 +1923,22 @@ export function NewTradeDrawer() {
   }
 
   function close() {
-    reset();
     prefilledEditId.current = null;
-    setEditHydrated(false);
+    prefilledIdeaId.current = null;
+    prefilledSignalId.current = null;
     closeModal();
     setOcrSetupPromptOpen(false);
+    window.setTimeout(() => {
+      reset();
+    }, 0);
   }
 
   useEffect(() => {
     if (!open) {
       wasOpen.current = false;
       prefilledEditId.current = null;
+      prefilledIdeaId.current = null;
+      prefilledSignalId.current = null;
       setEditHydrated(false);
       return;
     }
@@ -1665,6 +1965,8 @@ export function NewTradeDrawer() {
     }
     const draft = useUI.getState().consumeTradeDraft();
     if (draft) {
+      prefilledIdeaId.current = draft.ideaId ?? null;
+      prefilledSignalId.current = draft.signalId ?? null;
       form.setFieldValue("trades", [
         emptySymbolTrade({
           symbol: draft.symbol,
@@ -1778,6 +2080,8 @@ export function NewTradeDrawer() {
     }
     ocrFileRef.current?.click();
   };
+
+  if (!open) return null;
 
   return (
     <>
@@ -1993,6 +2297,7 @@ export function NewTradeDrawer() {
                         index={index}
                         currency={currency}
                         locale={locale}
+                        accountBalance={accountBaseline.cash}
                         removable={!isEditMode && values.trades.length > 1}
                         pending={pending}
                         setups={setups}

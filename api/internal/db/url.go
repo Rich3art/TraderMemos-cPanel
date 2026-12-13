@@ -45,7 +45,7 @@ func ParseURL(raw string) (Database, error) {
 	}
 
 	// Bare filesystem path (no scheme).
-	if !hasScheme(raw) {
+	if !hasScheme(raw) || isWindowsDrivePath(raw) {
 		return sqliteFromPath(raw), nil
 	}
 
@@ -109,6 +109,13 @@ func hasScheme(s string) bool {
 		return false
 	}
 	return true
+}
+
+func isWindowsDrivePath(s string) bool {
+	return len(s) >= 3 &&
+		((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z')) &&
+		s[1] == ':' &&
+		(s[2] == '\\' || s[2] == '/')
 }
 
 func sqlitePathFromURL(u *url.URL) (string, error) {

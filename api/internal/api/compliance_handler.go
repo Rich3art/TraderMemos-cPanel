@@ -31,6 +31,9 @@ func (s *Server) handleCompliance(c *echo.Context) error {
 		if rulesRow.MaxDailyLoss.Valid {
 			rules.MaxDailyLoss = rulesRow.MaxDailyLoss.Float64
 		}
+		if rulesRow.MaxDailyDrawdown.Valid {
+			rules.MaxDailyDrawdown = rulesRow.MaxDailyDrawdown.Float64
+		}
 		if rulesRow.MaxTradesPerDay.Valid {
 			rules.MaxTradesPerDay = int(rulesRow.MaxTradesPerDay.Int64)
 		}

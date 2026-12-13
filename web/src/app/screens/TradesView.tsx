@@ -23,8 +23,10 @@ import { Button } from "@/components/ui/button";
 import { ViewOptions } from "@/components/ViewOptions";
 import type { Trade } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
+import { tradeCurrencies } from "@/lib/currencyConversion";
 import { useDisplayTimePrefs } from "@/lib/displayPrefs";
 import { COMPACT_VIEWPORT, useMediaQuery } from "@/lib/hooks/use-mobile";
+import { useCurrencyConverter } from "@/lib/hooks/useCurrencyConverter";
 import { useMoneyFx } from "@/lib/hooks/useMoneyFx";
 import { clampPage, pageCountFor, slicePage } from "@/lib/pagination";
 import type {
@@ -122,8 +124,8 @@ export function TradesView({
   onRetry,
 }: TradesViewProps) {
   useDisplayTimePrefs();
-  const { currency: displayCurrency, rate } = useMoneyFx(currency);
-  const fxRate = rate ?? 1;
+  const { currency: displayCurrency } = useMoneyFx(currency);
+  const rowFx = useCurrencyConverter(displayCurrency, tradeCurrencies(trades));
   const compact = useMediaQuery(COMPACT_VIEWPORT);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
@@ -315,7 +317,7 @@ export function TradesView({
               <TradeListItem
                 trade={trade}
                 currency={displayCurrency}
-                fxRate={fxRate}
+                fxRate={rowFx.convert}
                 showDate
                 onSelect={(t) => onSelectTrade(t.id)}
               />
@@ -335,7 +337,7 @@ export function TradesView({
             onFilterSymbol: (s) => onSymbolsChange([s]),
             onDeleted: onDeleted ? (t) => onDeleted(t.id) : undefined,
           },
-          fxRate,
+          rowFx.convert,
         )}
         data={pageTrades}
         onRowClick={(t) => onSelectTrade(t.id)}

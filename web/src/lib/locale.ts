@@ -25,87 +25,132 @@ export const LOCALE_OPTIONS = (Object.keys(LOCALES) as AppLocale[]).map((value) 
 type NavLabelKey =
   | "home"
   | "trades"
+  | "preTrade"
   | "calendar"
   | "reports"
   | "events"
+  | "news"
+  | "aiSignals"
+  | "getFunded"
+  | "resources"
   | "notes"
+  | "templates"
+  | "feedback"
   | "playbook"
   | "calculator"
   | "import"
   | "settings"
   | "create"
   | "newTrade"
+  | "newCreator"
   | "newSetup"
   | "newNote"
+  | "newGuide"
   | "more";
 
 const NAV_LABELS: Record<AppLocale, Record<NavLabelKey, string>> = {
   en: {
     home: "Home",
     trades: "Trades",
+    preTrade: "Pre-Trade",
     calendar: "Calendar",
     reports: "Reports",
     events: "Events",
+    news: "News",
+    aiSignals: "AI Signals",
+    getFunded: "Get Funded",
+    resources: "Resources",
     notes: "Notes",
+    templates: "Templates",
+    feedback: "Feedback",
     playbook: "Playbook",
     calculator: "Calculator",
     import: "Import",
     settings: "Settings",
     create: "Create",
     newTrade: "New Trade",
+    newCreator: "New Creator",
     newSetup: "New Setup",
     newNote: "New Note",
+    newGuide: "New Guide",
     more: "More",
   },
   "zh-HK": {
     home: "首頁",
     trades: "交易",
+    preTrade: "交易前",
     calendar: "日曆",
     reports: "報表",
     events: "財經事件",
+    news: "新聞",
+    aiSignals: "AI 訊號",
+    getFunded: "資金帳戶",
+    resources: "資源",
     notes: "筆記",
+    templates: "範本",
+    feedback: "意見回饋",
     playbook: "策略庫",
     calculator: "計算器",
     import: "匯入",
     settings: "設定",
     create: "新增",
     newTrade: "新增交易",
+    newCreator: "新增構想",
     newSetup: "新增策略",
     newNote: "新增筆記",
+    newGuide: "新增指南",
     more: "更多",
   },
   ja: {
     home: "ホーム",
     trades: "トレード",
+    preTrade: "事前分析",
     calendar: "カレンダー",
     reports: "レポート",
     events: "経済イベント",
+    news: "ニュース",
+    aiSignals: "AIシグナル",
+    getFunded: "資金調達",
+    resources: "リソース",
     notes: "メモ",
+    templates: "テンプレート",
+    feedback: "フィードバック",
     playbook: "プレイブック",
     calculator: "計算機",
     import: "インポート",
     settings: "設定",
     create: "作成",
     newTrade: "新規トレード",
+    newCreator: "新規アイデア",
     newSetup: "新規セットアップ",
     newNote: "新規メモ",
+    newGuide: "新規ガイド",
     more: "もっと",
   },
   ko: {
     home: "홈",
     trades: "거래",
+    preTrade: "사전 분석",
     calendar: "캘린더",
     reports: "리포트",
     events: "경제 이벤트",
+    news: "뉴스",
+    aiSignals: "AI 신호",
+    getFunded: "펀딩",
+    resources: "리소스",
     notes: "메모",
+    templates: "템플릿",
+    feedback: "피드백",
     playbook: "플레이북",
     calculator: "계산기",
     import: "가져오기",
     settings: "설정",
     create: "만들기",
     newTrade: "새 거래",
+    newCreator: "새 아이디어",
     newSetup: "새 셋업",
     newNote: "새 메모",
+    newGuide: "새 가이드",
     more: "더보기",
   },
 };
@@ -118,14 +163,21 @@ export function navLabel(locale: string, key: NavLabelKey): string {
 export type SettingsSectionId =
   | "profile"
   | "users"
+  | "roles"
   | "accounts"
   | "rules"
   | "journal"
   | "ai"
   | "general"
+  | "branding"
   | "shortcuts"
   | "api"
+  | "commercial-feed"
+  | "email"
+  | "payment-gateways"
+  | "subscriptions"
   | "sharing"
+  | "privacy"
   | "about";
 
 export type SettingsLabelKey =
@@ -135,14 +187,23 @@ export type SettingsLabelKey =
   | "users"
   | "usersTitle"
   | "usersDescription"
+  | "roles"
+  | "rolesTitle"
+  | "rolesDescription"
   | "syncedPrefsNote"
   | "accounts"
   | "rules"
   | "journal"
   | "ai"
   | "general"
+  | "branding"
   | "shortcuts"
   | "api"
+  | "commercial-feed"
+  | "email"
+  | "payment-gateways"
+  | "subscriptions"
+  | "privacy"
   | "about"
   | "accountsTitle"
   | "accountsDescription"
@@ -154,8 +215,20 @@ export type SettingsLabelKey =
   | "aiDescription"
   | "generalTitle"
   | "generalDescription"
+  | "brandingTitle"
+  | "brandingDescription"
   | "apiTitle"
   | "apiDescription"
+  | "commercial-feedTitle"
+  | "commercial-feedDescription"
+  | "emailTitle"
+  | "emailDescription"
+  | "payment-gatewaysTitle"
+  | "payment-gatewaysDescription"
+  | "subscriptionsTitle"
+  | "subscriptionsDescription"
+  | "privacyTitle"
+  | "privacyDescription"
   | "sharing"
   | "sharingTitle"
   | "sharingDescription"
@@ -163,6 +236,10 @@ export type SettingsLabelKey =
   | "sharingLinksDescription"
   | "sharingCreate"
   | "sharingCreateHint"
+  | "sharingPublicWarningTitle"
+  | "sharingPublicWarningBody"
+  | "sharingAcknowledgePublic"
+  | "sharingNeverExpiresWarning"
   | "sharingCreateFailed"
   | "sharingGenerate"
   | "sharingLinkReady"
@@ -307,17 +384,23 @@ const SETTINGS_LABELS: Record<AppLocale, Record<SettingsLabelKey, string>> = {
     accounts: "Accounts",
     rules: "Rules",
     journal: "Journal",
-    ai: "AI",
-    general: "General",
-    shortcuts: "Shortcuts",
-    api: "API",
-    about: "About",
+      ai: "AI",
+      general: "General",
+      branding: "Branding",
+      shortcuts: "Shortcuts",
+      api: "API",
+      "commercial-feed": "Commercial Feed",
+      email: "Email",
+      "payment-gateways": "Payment Gateways",
+      subscriptions: "Subscriptions",
+      privacy: "Privacy / My Data",
+      about: "About",
     accountsTitle: "Accounts & funding",
     accountsDescription: "Manage broker accounts, starting balances, and cash flows.",
     rulesTitle: "Rules & checklist",
     rulesDescription: "Risk limits plus a rich-text daily checklist for New Note.",
     journalTitle: "Journal metadata",
-    journalDescription: "Tags used when logging trades. Manage setups in Playbook.",
+    journalDescription: "Tags used when logging trades. Manage setups in Setup Library.",
     aiTitle: "AI & LLM",
     aiDescription: "Screenshot scan, trade coach, and OpenAI-compatible API keys.",
     profile: "Profile",
@@ -326,12 +409,28 @@ const SETTINGS_LABELS: Record<AppLocale, Record<SettingsLabelKey, string>> = {
     users: "Users",
     usersTitle: "Users",
     usersDescription: "Everyone with an account on this server.",
+    roles: "Roles",
+    rolesTitle: "Roles & permissions",
+    rolesDescription: "Create access roles and decide which users can open menus and features.",
     syncedPrefsNote:
       "Timezones, clock format, display currency and the screenshots cap follow your account — they apply on every device you sign in on. Language and theme stay on this one.",
     generalTitle: "General",
     generalDescription: "Preferences and session.",
+    brandingTitle: "Branding",
+    brandingDescription: "Change the app name, favicon and install metadata.",
     apiTitle: "API access",
     apiDescription: "Personal access tokens and OpenAPI docs for external tools, MCP, and scripts.",
+    "commercial-feedTitle": "Commercial Feed",
+    "commercial-feedDescription":
+      "Choose the News feed source and prepare paid commercial feed credentials for later integration.",
+    emailTitle: "Email",
+    emailDescription: "SMTP delivery settings and transactional email templates.",
+    "payment-gatewaysTitle": "Payment Gateways",
+    "payment-gatewaysDescription": "Configure PayPal and future payment providers for subscription packages.",
+    subscriptionsTitle: "Subscriptions",
+    subscriptionsDescription: "Create access packages and public subscription links.",
+    privacyTitle: "Privacy / My Data",
+    privacyDescription: "Export your data, request corrections, or permanently delete your account.",
     sharing: "Sharing",
     sharingTitle: "Sharing",
     sharingDescription: "Public share links for a read-only performance summary.",
@@ -341,6 +440,13 @@ const SETTINGS_LABELS: Record<AppLocale, Record<SettingsLabelKey, string>> = {
     sharingCreate: "New share link",
     sharingCreateHint:
       "The link shows aggregate stats only. Money amounts stay hidden unless you turn them on.",
+    sharingPublicWarningTitle: "Public link.",
+    sharingPublicWarningBody:
+      "Anyone who has this URL can view the shared performance summary until it expires or you revoke it.",
+    sharingAcknowledgePublic:
+      "I understand this creates a public-by-link page and that money amounts are visible if I enable them.",
+    sharingNeverExpiresWarning:
+      "Never-expiring links stay accessible until you revoke them manually.",
     sharingCreateFailed: "Could not create the share link",
     sharingGenerate: "Create link",
     sharingLinkReady: "Share link ready",
@@ -501,8 +607,14 @@ const SETTINGS_LABELS: Record<AppLocale, Record<SettingsLabelKey, string>> = {
     journal: "日誌",
     ai: "AI",
     general: "一般",
+    branding: "Branding",
     shortcuts: "快捷鍵",
     api: "API",
+      "commercial-feed": "Commercial Feed",
+      email: "Email",
+      "payment-gateways": "Payment Gateways",
+      subscriptions: "Subscriptions",
+      privacy: "Privacy / My Data",
     about: "關於",
     accountsTitle: "帳戶與資金",
     accountsDescription: "管理券商帳戶、起始結餘及現金流。",
@@ -518,12 +630,28 @@ const SETTINGS_LABELS: Record<AppLocale, Record<SettingsLabelKey, string>> = {
     users: "使用者",
     usersTitle: "使用者",
     usersDescription: "此伺服器上所有擁有帳戶的人。",
+    roles: "角色",
+    rolesTitle: "角色與權限",
+    rolesDescription: "建立存取角色，並決定哪些使用者可開啟選單與功能。",
     syncedPrefsNote:
       "時區、時間格式、顯示貨幣和截圖上限跟隨你的帳戶，在你登入的每部裝置上都一樣。語言和主題只留在這部裝置。",
     generalTitle: "一般",
     generalDescription: "偏好設定及工作階段。",
+    brandingTitle: "Branding",
+    brandingDescription: "Change the app name, favicon and install metadata.",
     apiTitle: "API 存取",
     apiDescription: "個人存取權杖與 OpenAPI 文件，供外部工具、MCP 及腳本使用。",
+    "commercial-feedTitle": "Commercial Feed",
+    "commercial-feedDescription":
+      "Choose the News feed source and prepare paid commercial feed credentials for later integration.",
+    emailTitle: "Email",
+    emailDescription: "SMTP delivery settings and transactional email templates.",
+    "payment-gatewaysTitle": "Payment Gateways",
+    "payment-gatewaysDescription": "Configure PayPal and future payment providers for subscription packages.",
+    subscriptionsTitle: "Subscriptions",
+    subscriptionsDescription: "Create access packages and public subscription links.",
+    privacyTitle: "Privacy / My Data",
+    privacyDescription: "Export your data, request corrections, or permanently delete your account.",
     sharing: "分享",
     sharingTitle: "分享",
     sharingDescription: "以唯讀方式公開分享績效摘要嘅連結。",
@@ -532,6 +660,10 @@ const SETTINGS_LABELS: Record<AppLocale, Record<SettingsLabelKey, string>> = {
       "可隨時撤銷嘅公開連結，只顯示整體績效統計。唔會公開任何交易、筆記或帳戶資料。",
     sharingCreate: "新增分享連結",
     sharingCreateHint: "連結只會顯示整體統計。除非你開啟，否則唔會顯示金額。",
+    sharingPublicWarningTitle: "公開連結。",
+    sharingPublicWarningBody: "任何持有此網址的人都可以查看分享的績效摘要，直到連結到期或被撤銷。",
+    sharingAcknowledgePublic: "我明白這會建立公開連結頁面；如果開啟金額，金額也會可見。",
+    sharingNeverExpiresWarning: "永不到期的連結會一直可存取，直到你手動撤銷。",
     sharingCreateFailed: "無法建立分享連結",
     sharingGenerate: "建立連結",
     sharingLinkReady: "分享連結已就緒",
@@ -683,8 +815,14 @@ const SETTINGS_LABELS: Record<AppLocale, Record<SettingsLabelKey, string>> = {
     journal: "ジャーナル",
     ai: "AI",
     general: "一般",
+    branding: "Branding",
     shortcuts: "ショートカット",
     api: "API",
+      "commercial-feed": "Commercial Feed",
+      email: "Email",
+      "payment-gateways": "Payment Gateways",
+      subscriptions: "Subscriptions",
+      privacy: "Privacy / My Data",
     about: "について",
     accountsTitle: "アカウントと資金",
     accountsDescription: "証券会社アカウント、開始残高、キャッシュフローを管理します。",
@@ -700,13 +838,29 @@ const SETTINGS_LABELS: Record<AppLocale, Record<SettingsLabelKey, string>> = {
     users: "ユーザー",
     usersTitle: "ユーザー",
     usersDescription: "このサーバーにアカウントを持つすべての人。",
+    roles: "ロール",
+    rolesTitle: "ロールと権限",
+    rolesDescription: "アクセスロールを作成し、ユーザーが開けるメニューと機能を管理します。",
     syncedPrefsNote:
       "タイムゾーン、時刻表示、表示通貨、スクリーンショット上限はアカウントに従い、サインインしたすべてのデバイスに適用されます。言語とテーマはこのデバイスだけの設定です。",
     generalTitle: "一般",
     generalDescription: "設定とセッション。",
+    brandingTitle: "Branding",
+    brandingDescription: "Change the app name, favicon and install metadata.",
     apiTitle: "API アクセス",
     apiDescription:
       "外部ツール、MCP、スクリプト向けの個人アクセストークンと OpenAPI ドキュメント。",
+    "commercial-feedTitle": "Commercial Feed",
+    "commercial-feedDescription":
+      "Choose the News feed source and prepare paid commercial feed credentials for later integration.",
+    emailTitle: "Email",
+    emailDescription: "SMTP delivery settings and transactional email templates.",
+    "payment-gatewaysTitle": "Payment Gateways",
+    "payment-gatewaysDescription": "Configure PayPal and future payment providers for subscription packages.",
+    subscriptionsTitle: "Subscriptions",
+    subscriptionsDescription: "Create access packages and public subscription links.",
+    privacyTitle: "Privacy / My Data",
+    privacyDescription: "Export your data, request corrections, or permanently delete your account.",
     sharing: "共有",
     sharingTitle: "共有",
     sharingDescription: "読み取り専用のパフォーマンス概要を公開する共有リンク。",
@@ -715,6 +869,13 @@ const SETTINGS_LABELS: Record<AppLocale, Record<SettingsLabelKey, string>> = {
       "いつでも取り消せる公開リンクで、集計された成績のみを表示します。取引・メモ・口座情報は公開されません。",
     sharingCreate: "共有リンクを作成",
     sharingCreateHint: "リンクには集計値のみが表示されます。オンにしない限り金額は表示されません。",
+    sharingPublicWarningTitle: "公開リンク。",
+    sharingPublicWarningBody:
+      "この URL を知っている人は、有効期限切れまたは取り消しまで共有された成績概要を閲覧できます。",
+    sharingAcknowledgePublic:
+      "これはリンクを知っている人が見られる公開ページで、金額表示を有効にすると金額も表示されることを理解しました。",
+    sharingNeverExpiresWarning:
+      "無期限リンクは、手動で取り消すまでアクセス可能なままになります。",
     sharingCreateFailed: "共有リンクを作成できませんでした",
     sharingGenerate: "リンクを作成",
     sharingLinkReady: "共有リンクの準備ができました",
@@ -874,8 +1035,14 @@ const SETTINGS_LABELS: Record<AppLocale, Record<SettingsLabelKey, string>> = {
     journal: "저널",
     ai: "AI",
     general: "일반",
+    branding: "Branding",
     shortcuts: "단축키",
     api: "API",
+      "commercial-feed": "Commercial Feed",
+      email: "Email",
+      "payment-gateways": "Payment Gateways",
+      subscriptions: "Subscriptions",
+      privacy: "Privacy / My Data",
     about: "정보",
     accountsTitle: "계정 및 자금",
     accountsDescription: "브로커 계정, 시작 잔액, 현금 흐름을 관리합니다.",
@@ -891,12 +1058,28 @@ const SETTINGS_LABELS: Record<AppLocale, Record<SettingsLabelKey, string>> = {
     users: "사용자",
     usersTitle: "사용자",
     usersDescription: "이 서버에 계정이 있는 모든 사람.",
+    roles: "역할",
+    rolesTitle: "역할 및 권한",
+    rolesDescription: "접근 역할을 만들고 사용자가 열 수 있는 메뉴와 기능을 관리합니다.",
     syncedPrefsNote:
       "시간대, 시간 형식, 표시 통화, 스크린샷 상한은 계정을 따라가며 로그인한 모든 기기에 적용됩니다. 언어와 테마는 이 기기에만 적용됩니다.",
     generalTitle: "일반",
     generalDescription: "환경설정 및 세션.",
+    brandingTitle: "Branding",
+    brandingDescription: "Change the app name, favicon and install metadata.",
     apiTitle: "API 접근",
     apiDescription: "외부 도구, MCP, 스크립트용 개인 액세스 토큰과 OpenAPI 문서.",
+    "commercial-feedTitle": "Commercial Feed",
+    "commercial-feedDescription":
+      "Choose the News feed source and prepare paid commercial feed credentials for later integration.",
+    emailTitle: "Email",
+    emailDescription: "SMTP delivery settings and transactional email templates.",
+    "payment-gatewaysTitle": "Payment Gateways",
+    "payment-gatewaysDescription": "Configure PayPal and future payment providers for subscription packages.",
+    subscriptionsTitle: "Subscriptions",
+    subscriptionsDescription: "Create access packages and public subscription links.",
+    privacyTitle: "Privacy / My Data",
+    privacyDescription: "Export your data, request corrections, or permanently delete your account.",
     sharing: "공유",
     sharingTitle: "공유",
     sharingDescription: "읽기 전용 성과 요약을 공개하는 공유 링크.",
@@ -905,6 +1088,12 @@ const SETTINGS_LABELS: Record<AppLocale, Record<SettingsLabelKey, string>> = {
       "언제든 철회할 수 있는 공개 링크로, 집계된 성과만 표시됩니다. 거래·메모·계좌 정보는 공개되지 않습니다.",
     sharingCreate: "새 공유 링크",
     sharingCreateHint: "링크에는 집계 통계만 표시됩니다. 켜지 않는 한 금액은 표시되지 않습니다.",
+    sharingPublicWarningTitle: "공개 링크.",
+    sharingPublicWarningBody:
+      "이 URL을 가진 사람은 만료되거나 철회될 때까지 공유된 성과 요약을 볼 수 있습니다.",
+    sharingAcknowledgePublic:
+      "이 링크가 공개 링크 페이지를 만들며, 금액 표시를 켜면 금액도 보인다는 것을 이해합니다.",
+    sharingNeverExpiresWarning: "만료되지 않는 링크는 직접 철회할 때까지 계속 접근 가능합니다.",
     sharingCreateFailed: "공유 링크를 만들 수 없습니다",
     sharingGenerate: "링크 만들기",
     sharingLinkReady: "공유 링크 준비 완료",
@@ -1082,14 +1271,21 @@ export function settingsNavItems(locale: string): {
     [
       { id: "profile", key: "profile" },
       { id: "users", key: "users" },
+      { id: "roles", key: "roles" },
       { id: "general", key: "general" },
+      { id: "branding", key: "branding" },
       { id: "shortcuts", key: "shortcuts" },
       { id: "accounts", key: "accounts" },
       { id: "rules", key: "rules" },
       { id: "journal", key: "journal" },
       { id: "ai", key: "ai" },
       { id: "api", key: "api" },
+      { id: "commercial-feed", key: "commercial-feed" },
+      { id: "email", key: "email" },
+      { id: "payment-gateways", key: "payment-gateways" },
+      { id: "subscriptions", key: "subscriptions" },
       { id: "sharing", key: "sharing" },
+      { id: "privacy", key: "privacy" },
       { id: "about", key: "about" },
     ] as const
   ).map(({ id, key }) => ({

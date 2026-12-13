@@ -63,7 +63,7 @@ func (s *Service) Register(ctx context.Context, email, password string) (store.U
 	if !open {
 		return store.User{}, ErrRegistrationClosed
 	}
-	return s.createUser(ctx, email, password, false)
+	return s.createUser(ctx, email, password, false, false)
 }
 
 // CreateUserCLI creates a user bypassing the registration-open gate (ops / CLI).
@@ -73,7 +73,7 @@ func (s *Service) CreateUserCLI(ctx context.Context, email, password string) (st
 	if err != nil {
 		return store.User{}, err
 	}
-	return s.createUser(ctx, email, password, n == 0)
+	return s.createUser(ctx, email, password, n == 0, true)
 }
 
 // CompleteSetup creates the first owner account. Only succeeds when no users exist.
@@ -85,14 +85,14 @@ func (s *Service) CompleteSetup(ctx context.Context, email, password string) (st
 	if !needs {
 		return store.User{}, Tokens{}, ErrSetupComplete
 	}
-	u, err := s.createUser(ctx, email, password, true)
+	u, err := s.createUser(ctx, email, password, true, true)
 	if err != nil {
 		return store.User{}, Tokens{}, err
 	}
 	return u, s.mint(u.ID, u.PasswordHash), nil
 }
 
-func (s *Service) createUser(ctx context.Context, email, password string, isAdmin bool) (store.User, error) {
+func (s *Service) createUser(ctx context.Context, email, password string, isAdmin bool, emailVerified bool) (store.User, error) {
 	if err := ValidatePassword(password); err != nil {
 		return store.User{}, err
 	}
@@ -104,11 +104,16 @@ func (s *Service) createUser(ctx context.Context, email, password string, isAdmi
 	if isAdmin {
 		admin = 1
 	}
+	verified := int64(0)
+	if emailVerified {
+		verified = 1
+	}
 	u, err := s.q.CreateUser(ctx, store.CreateUserParams{
-		ID:           uuid.New().String(),
-		Email:        email,
-		PasswordHash: h,
-		IsAdmin:      admin,
+		ID:            uuid.New().String(),
+		Email:         email,
+		PasswordHash:  h,
+		IsAdmin:       admin,
+		EmailVerified: verified,
 	})
 	if err != nil {
 		return store.User{}, err
@@ -195,7 +200,7 @@ func (s *Service) ChangePassword(ctx context.Context, uid, current, next string)
 // ignores the registration-open gate — an owner inviting someone is a
 // deliberate act, not the open sign-up that gate exists to keep shut.
 func (s *Service) CreateUserAsAdmin(ctx context.Context, email, password string, isAdmin bool) (store.User, error) {
-	return s.createUser(ctx, email, password, isAdmin)
+	return s.createUser(ctx, email, password, isAdmin, true)
 }
 
 // ResetPasswordAsAdmin sets a password without knowing the current one — the
@@ -220,6 +225,10 @@ func (s *Service) ResetPasswordAsAdmin(ctx context.Context, uid, next string) er
 // Me returns the signed-in user for the profile endpoint.
 func (s *Service) Me(ctx context.Context, uid string) (store.User, error) {
 	return s.q.GetUserByID(ctx, uid)
+}
+
+func (s *Service) MintForUser(u store.User) Tokens {
+	return s.mint(u.ID, u.PasswordHash)
 }
 
 func (s *Service) mint(uid, passwordHash string) Tokens {

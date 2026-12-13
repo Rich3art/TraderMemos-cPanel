@@ -83,3 +83,23 @@ mobile/.codex/
 mobile/.mcp.json
 mobile/CLAUDE.md
 mobile/opencode.json
+
+# Local build output (never committed)
+.gocache/
+/server-*-linux-amd64
+/api-server-*-linux-amd64
+
+# Databases, backups, logs, keys
+*.sqlite
+*.sqlite3
+/backups/
+/logs/
+*.bak
+*.dump
+*.sql.gz
+*.tar.gz
+*.zip
+*.pem
+*.key
+id_rsa*
+id_ed25519*

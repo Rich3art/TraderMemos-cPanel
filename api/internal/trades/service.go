@@ -41,6 +41,7 @@ func (s *Service) Regroup(ctx context.Context, userID, accountID string) error {
 			ID: r.ID, Symbol: r.Symbol, InstrumentType: r.InstrumentType, Side: r.Side,
 			Quantity: r.Quantity, Price: r.Price, Fees: r.Fees, Commission: r.Commission,
 			ExecutedAt: r.ExecutedAt, Multiplier: r.Multiplier, LotKey: lot,
+			BrokerProfit: brokerProfitFromDetails(r.Details),
 		})
 	}
 
@@ -98,6 +99,32 @@ func lotKeyFromDetails(details sql.NullString) string {
 		return v
 	}
 	return ""
+}
+
+func brokerProfitFromDetails(details sql.NullString) *float64 {
+	if !details.Valid || details.String == "" {
+		return nil
+	}
+	var m map[string]any
+	if err := json.Unmarshal([]byte(details.String), &m); err != nil {
+		return nil
+	}
+	v, ok := m["broker_profit"]
+	if !ok {
+		return nil
+	}
+	switch n := v.(type) {
+	case float64:
+		return &n
+	case string:
+		f, err := strconv.ParseFloat(strings.TrimSpace(n), 64)
+		if err != nil {
+			return nil
+		}
+		return &f
+	default:
+		return nil
+	}
 }
 
 // partitionKey isolates overlapping same-symbol positions.

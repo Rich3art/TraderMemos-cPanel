@@ -29,3 +29,16 @@ DELETE FROM media_files WHERE id = ? AND user_id = ?;
 
 -- name: ListMediaFilesForUser :many
 SELECT * FROM media_files WHERE user_id = ? ORDER BY created_at;
+
+-- name: InsertSetupAttachment :one
+INSERT INTO setup_attachments (id, user_id, setup_id, filename, content_type, size_bytes, storage_key)
+VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *;
+
+-- name: ListAttachmentsForSetup :many
+SELECT * FROM setup_attachments WHERE setup_id = ? AND user_id = ? ORDER BY created_at;
+
+-- name: GetSetupAttachment :one
+SELECT * FROM setup_attachments WHERE id = ? AND user_id = ?;
+
+-- name: DeleteSetupAttachment :execrows
+DELETE FROM setup_attachments WHERE id = ? AND user_id = ?;

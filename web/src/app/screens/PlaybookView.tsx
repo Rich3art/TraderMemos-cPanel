@@ -1,35 +1,45 @@
 import {
-  ArrowDownRight,
-  ArrowUpRight,
   BookOpen,
   Check,
-  ChevronDown,
-  ChevronsUpDown,
-  ChevronUp,
+  CalendarDays,
   Eye,
   EyeOff,
+  ImageIcon,
   ListFilter,
   Pencil,
   Plus,
+  Save,
   Trash2,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
 import { Card } from "@/components/Card";
 import { EmptyState } from "@/components/EmptyState";
-import { Item, ItemActions, ItemGroup, ItemTitle } from "@/components/Item";
+import { ItemActions, ItemGroup } from "@/components/Item";
 import { Page } from "@/components/Page";
 import { Pill } from "@/components/Pill";
+import { RichTextEditor } from "@/components/RichTextEditor";
 import { ListSkeleton } from "@/components/skeletons/list-skeleton";
 import { pnlColor } from "@/components/theme-tokens";
 import { Button } from "@/components/ui/button";
+import { chartAnnotationsApi } from "@/lib/api/chartAnnotations";
+import { setupsApi } from "@/lib/api/setups";
+import { tradeIdeasApi } from "@/lib/api/tradeIdeas";
+import type { BarInterval } from "@/lib/api/market";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import type { BreakGroup, Setup } from "@/lib/api/types";
+import type { BreakGroup, Setup, Trade } from "@/lib/api/types";
+import type { ChartDrawing } from "@/components/charts/TradeChart";
 import { cn } from "@/lib/cn";
 import { usePrivacyMode } from "@/lib/displayPrefs";
-import { fmtPct, fmtSignedMoney } from "@/lib/format";
+import { fmtDateTime, fmtDuration, fmtPct, fmtSignedMoney } from "@/lib/format";
 import { useMoneyFx } from "@/lib/hooks/useMoneyFx";
+import { useAuthedAttachmentUrls } from "@/lib/hooks/useAuthedAttachmentUrls";
+import { useCreateNote, useNotes, useUpdateNote } from "@/lib/hooks/useNotes";
+import { useTrades } from "@/lib/hooks/useTrades";
 import { intlLocale } from "@/lib/locale";
+import { inferMarketFromSymbol } from "@/lib/marketInference";
 import { useUI, type SetupDraft } from "@/lib/ui";
 
 // ---------------------------------------------------------------------------
@@ -43,14 +53,19 @@ export interface PlaybookViewProps {
   breakdown: BreakGroup[];
   breakdownLoading: boolean;
   currency: string;
+  initialTab?: PlaybookTab;
+  initialDate?: string;
+  onTabChange?: (tab: PlaybookTab) => void;
   onDelete: (id: string) => Promise<void>;
 }
 
 type SortKey = "name" | "trades" | "winRate" | "pf" | "exp" | "pnl";
 type SortDir = "asc" | "desc";
+type PlaybookTab = "daily-review" | "trading-notes" | "session-plan" | "setup-library";
 
 interface SetupRowModel {
   setup: Setup;
+  group?: BreakGroup;
   trades: number;
   wins: number;
   losses: number;
@@ -60,16 +75,6 @@ interface SetupRowModel {
   exp: number;
   hasData: boolean;
 }
-
-/**
- * Shared grid template for the traded-plays header and its rows so metric
- * labels line up over their values. Below `xl` rows collapse to a stacked
- * card-ish layout with a compact meta line instead of columns.
- */
-const PLAY_GRID = cn(
-  "xl:grid xl:items-center xl:gap-x-4",
-  "xl:grid-cols-[minmax(9rem,1fr)_5rem_5.5rem_6.75rem_6.5rem_7rem_7.5rem]",
-);
 
 const METRIC_COLUMNS: { key: SortKey; label: string }[] = [
   { key: "trades", label: "Trades" },
@@ -83,6 +88,17 @@ const SORT_OPTIONS: { key: SortKey; label: string }[] = [
   { key: "name", label: "Name" },
   ...METRIC_COLUMNS,
 ];
+
+const SESSION_CHECKLIST = [
+  "Reviewed economic calendar",
+  "Defined key levels",
+  "Confirmed setup rules",
+  "Risk limits checked",
+  "Execution alerts ready",
+];
+const SETUP_CHART_INTERVAL: BarInterval = "240";
+
+type PreviewPoint = { time: number; price: number };
 
 /** Metric sorts read best high-to-low; names read A→Z. */
 const DEFAULT_DIR: Record<SortKey, SortDir> = {
@@ -104,20 +120,28 @@ function toSetupDraft(setup: Setup): SetupDraft {
     name: setup.name,
     thesis: setup.thesis || setup.description || "",
     symbol: setup.symbol || "",
-    direction: setup.direction === "short" ? "short" : "long",
+    direction:
+      setup.direction === "short"
+        ? "short"
+        : setup.direction === "long"
+          ? "long"
+          : "unknown",
     target: setup.target_price != null ? String(setup.target_price) : "",
     stop: setup.stop_price != null ? String(setup.stop_price) : "",
     checklistText: (setup.checklist ?? []).join("\n"),
+    attachments: setup.attachments ?? [],
   };
 }
 
 function buildRows(setups: Setup[], breakdown: BreakGroup[]): SetupRowModel[] {
   const summaries = new Map(breakdown.map((g) => [g.key, g.summary]));
+  const groups = new Map(breakdown.map((g) => [g.key, g]));
   return setups.map((setup) => {
     const sum = summaries.get(setup.name);
     const trades = sum?.total_trades ?? 0;
     return {
       setup,
+      group: groups.get(setup.name),
       trades,
       wins: sum?.wins ?? 0,
       losses: sum?.losses ?? 0,
@@ -164,95 +188,982 @@ function setupSubline(setup: Setup): string {
   return setup.thesis || setup.description || planBits(setup).join(" · ");
 }
 
-// ---------------------------------------------------------------------------
-// Row pieces
-// ---------------------------------------------------------------------------
+function formatSetupDate(setup: Setup): string {
+  const date = new Date(setup.created_at);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat(intlLocale(), {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
 
-function PlayIcon({
-  setup,
-  tone,
-  /** Bare glyph for chips, where a tinted tile would out-shout the name. */
-  chip = false,
+function todayInputDate(): string {
+  const now = new Date();
+  const offset = now.getTimezoneOffset();
+  return new Date(now.getTime() - offset * 60_000).toISOString().slice(0, 10);
+}
+
+function dayBounds(date: string): { from: string; to: string } {
+  return { from: date, to: date };
+}
+
+function sameDatePrefix(value: string | null | undefined, date: string): boolean {
+  return Boolean(value && value.slice(0, 10) === date);
+}
+
+function tradeIsForDate(trade: Trade, date: string): boolean {
+  return sameDatePrefix(trade.closed_at, date) || sameDatePrefix(trade.opened_at, date);
+}
+
+function planSetupList(body: string): string[] {
+  const match = body.match(/<!-- planned-setups:([\s\S]*?) -->/);
+  if (!match) return [];
+  try {
+    const parsed = JSON.parse(match[1]) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function stripPlanMeta(body: string): string {
+  return body.replace(/\n?\s*<!-- planned-setups:[\s\S]*? -->\s*/g, "").trim();
+}
+
+function withPlanMeta(body: string, setupIds: string[]): string {
+  const clean = stripPlanMeta(body);
+  const meta = `<!-- planned-setups:${JSON.stringify(setupIds)} -->`;
+  return clean ? `${clean}\n\n${meta}` : meta;
+}
+
+function stripTradeNotes(value: string): string {
+  return value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function creatorMarketFromSymbol(symbol: string) {
+  switch (inferMarketFromSymbol(symbol)) {
+    case "option":
+      return "options";
+    case "crypto":
+      return "crypto";
+    case "forex":
+      return "forex";
+    case "future":
+      return "commodities";
+    case "stock":
+    default:
+      return "stocks";
+  }
+}
+
+async function syncSessionPlanIdeas({
+  noteId,
+  date,
+  body,
+  planned,
+  plannedSymbols,
 }: {
-  setup: Setup;
-  tone: "pos" | "neg" | "muted";
-  chip?: boolean;
+  noteId: string;
+  date: string;
+  body: string;
+  planned: Setup[];
+  plannedSymbols: string[];
 }) {
-  const Icon = setup.direction
-    ? setup.direction === "short"
-      ? ArrowDownRight
-      : ArrowUpRight
-    : BookOpen;
+  if (plannedSymbols.length === 0) return;
+  const existing = await tradeIdeasApi.list("all");
+  const existingKeys = new Set(
+    existing
+      .filter((idea) => idea.source_note_id === noteId)
+      .map((idea) => idea.symbol.trim().toUpperCase()),
+  );
+  const planText = stripTradeNotes(stripPlanMeta(body));
+  const setupBySymbol = new Map<string, Setup>();
+  for (const setup of planned) {
+    const symbol = setup.symbol.trim().toUpperCase();
+    if (symbol && !setupBySymbol.has(symbol)) setupBySymbol.set(symbol, setup);
+  }
 
-  if (chip) {
+  await Promise.all(
+    plannedSymbols.map(async (symbol) => {
+      if (existingKeys.has(symbol)) return;
+      const setup = setupBySymbol.get(symbol);
+      await tradeIdeasApi.create({
+        source_note_id: noteId,
+        setup_id: setup?.id,
+        title: setup?.name || `${symbol} session plan`,
+        description: setup?.thesis || setup?.description || planText,
+        body: [setup?.thesis || setup?.description || "", planText]
+          .filter((part) => part.trim())
+          .join("\n\n"),
+        symbol,
+        market: creatorMarketFromSymbol(symbol),
+        direction:
+          setup?.direction === "long" || setup?.direction === "short"
+            ? setup.direction
+            : "unknown",
+        timeframe: "",
+        session: "",
+        planned_for: date,
+        status: "pending",
+      });
+    }),
+  );
+}
+
+function MetricTile({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-md border border-border bg-muted/20 px-3 py-2">
+      <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+        {label}
+      </div>
+      <div className="mt-1 text-lg font-semibold text-foreground">{value}</div>
+    </div>
+  );
+}
+
+function SessionPlanTab({
+  setups,
+  currency,
+  fxRate,
+  initialDate,
+}: {
+  setups: Setup[];
+  currency: string;
+  fxRate: number;
+  initialDate?: string;
+}) {
+  const locale = intlLocale();
+  const [date, setDate] = useState(initialDate || todayInputDate);
+  const [body, setBody] = useState("");
+  const [selectedSetups, setSelectedSetups] = useState<string[]>([]);
+  const [selectedSymbol, setSelectedSymbol] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const notesQ = useNotes(dayBounds(date));
+  const tradesQ = useTrades(dayBounds(date));
+  const createNote = useCreateNote();
+  const updateNote = useUpdateNote();
+  const queryClient = useQueryClient();
+
+  const plan = useMemo(
+    () => (notesQ.data ?? []).find((note) => note.type === "session_plan"),
+    [notesQ.data],
+  );
+  const trades = useMemo(
+    () => (tradesQ.data ?? []).filter((trade) => tradeIsForDate(trade, date)),
+    [tradesQ.data, date],
+  );
+  const planned = useMemo(
+    () => setups.filter((setup) => selectedSetups.includes(setup.id)),
+    [setups, selectedSetups],
+  );
+  const symbols = useMemo(() => {
+    const values = new Set<string>();
+    for (const setup of setups) {
+      if (setup.symbol) values.add(setup.symbol.toUpperCase());
+    }
+    for (const trade of trades) {
+      if (trade.symbol) values.add(trade.symbol.toUpperCase());
+    }
+    return [...values].sort();
+  }, [setups, trades]);
+
+  useEffect(() => {
+    if (initialDate) setDate(initialDate);
+  }, [initialDate]);
+
+  useEffect(() => {
+    if (!plan) {
+      setBody("");
+      setSelectedSetups([]);
+      setDirty(false);
+      return;
+    }
+    setBody(stripPlanMeta(plan.body));
+    setSelectedSetups(planSetupList(plan.body));
+    setDirty(false);
+  }, [plan?.id, plan?.body, date]);
+
+  useEffect(() => {
+    if (!selectedSymbol && symbols.length > 0) setSelectedSymbol(symbols[0]);
+  }, [selectedSymbol, symbols]);
+
+  const stats = useMemo(() => {
+    const closed = trades.filter((trade) => trade.net_pnl != null);
+    const wins = closed.filter((trade) => (trade.net_pnl ?? 0) > 0).length;
+    const net = closed.reduce((sum, trade) => sum + (trade.net_pnl ?? 0), 0);
+    return {
+      trades: closed.length,
+      wins,
+      winRate: closed.length > 0 ? wins / closed.length : 0,
+      net,
+    };
+  }, [trades]);
+
+  const toggleSetup = (id: string) => {
+    setSelectedSetups((cur) =>
+      cur.includes(id) ? cur.filter((value) => value !== id) : [...cur, id],
+    );
+    setDirty(true);
+  };
+
+  const save = async () => {
+    const plannedSymbols = [
+      ...planned.map((setup) => setup.symbol.trim().toUpperCase()).filter(Boolean),
+      selectedSymbol.trim().toUpperCase(),
+    ].filter((symbol, index, all) => symbol && all.indexOf(symbol) === index);
+    const payload = {
+      type: "session_plan" as const,
+      occurred_at: date,
+      title: `Session plan ${date}`,
+      body: withPlanMeta(body, selectedSetups),
+      symbols: plannedSymbols.map((symbol) => ({ symbol, body })),
+    };
+    const savedPlan = plan
+      ? await updateNote.mutateAsync({ id: plan.id, body: payload })
+      : await createNote.mutateAsync(payload);
+    await syncSessionPlanIdeas({
+      noteId: savedPlan.id,
+      date,
+      body,
+      planned,
+      plannedSymbols,
+    });
+    await queryClient.invalidateQueries({ queryKey: ["trade-ideas"] });
+    setDirty(false);
+  };
+
+  const saving = createNote.isPending || updateNote.isPending;
+
+  return (
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(18rem,0.9fr)]">
+      <div className="space-y-4">
+        <Card className="space-y-3">
+          <label className="block text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Session date
+          </label>
+          <input
+            type="date"
+            value={date}
+            onChange={(event) => setDate(event.target.value)}
+            className="h-9 rounded-md border border-border bg-muted px-3 text-sm text-foreground outline-none focus-visible:outline-2 focus-visible:outline-ring"
+          />
+        </Card>
+
+        <Card className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Chart
+              </h3>
+              <p className="text-[11px] text-muted-foreground">Plan the instrument you want to focus on.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <NativeSelect
+                size="sm"
+                value={selectedSymbol}
+                onChange={(event) => setSelectedSymbol(event.target.value)}
+                aria-label="Session plan symbol"
+                className="min-w-[9rem]"
+              >
+                {symbols.length === 0 ? (
+                  <NativeSelectOption value="">No symbols</NativeSelectOption>
+                ) : (
+                  symbols.map((symbol) => (
+                    <NativeSelectOption key={symbol} value={symbol}>
+                      {symbol}
+                    </NativeSelectOption>
+                  ))
+                )}
+              </NativeSelect>
+              <Button type="button" size="sm" variant="outline">
+                Load
+              </Button>
+            </div>
+          </div>
+          <div className="flex aspect-[16/7] min-h-[14rem] items-center justify-center rounded-md border border-border bg-background text-sm text-muted-foreground">
+            {selectedSymbol ? `${selectedSymbol} planning chart` : "Choose a symbol to load a chart"}
+          </div>
+        </Card>
+
+        <Card className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Game plan
+              </h3>
+              <p className="text-[11px] text-muted-foreground">Write the plan before the session starts.</p>
+            </div>
+            <span className="text-[11px] text-muted-foreground">
+              {dirty ? "Unsaved changes" : "No changes"}
+            </span>
+          </div>
+          <RichTextEditor
+            key={plan?.id ?? `new-${date}`}
+            value={body}
+            onChange={(value) => {
+              setBody(value);
+              setDirty(true);
+            }}
+            placeholder="Bias, key levels, invalidation, execution rules..."
+            minHeight={180}
+            showTemplates
+          />
+          <Button type="button" onClick={save} disabled={saving || (!dirty && Boolean(plan))}>
+            <Save size={14} strokeWidth={1.75} />
+            {saving ? "Saving..." : "Save session plan"}
+          </Button>
+        </Card>
+
+        <Card className="space-y-3">
+          <h3 className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Planned setups
+          </h3>
+          <div className="flex flex-wrap gap-2">
+            {setups.length === 0 ? (
+              <span className="text-sm text-muted-foreground">No setups in the library yet.</span>
+            ) : (
+              setups.map((setup) => (
+                <button
+                  key={setup.id}
+                  type="button"
+                  onClick={() => toggleSetup(setup.id)}
+                  className={cn(
+                    "rounded-md border px-2.5 py-1.5 text-[12px] transition-colors",
+                    selectedSetups.includes(setup.id)
+                      ? "border-ring bg-ring/10 text-foreground"
+                      : "border-border bg-muted text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {setup.name}
+                </button>
+              ))
+            )}
+          </div>
+        </Card>
+
+        <Card className="space-y-2">
+          <h3 className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Pre-session checklist
+          </h3>
+          <div className="space-y-2">
+            {SESSION_CHECKLIST.map((item) => (
+              <label key={item} className="flex items-center gap-2 text-sm text-muted-foreground">
+                <input type="checkbox" className="size-4 rounded border-border bg-muted" />
+                {item}
+              </label>
+            ))}
+          </div>
+        </Card>
+      </div>
+
+      <aside className="space-y-4">
+        <Card className="space-y-4">
+          <h3 className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+            That day's execution
+          </h3>
+          <div className="space-y-3">
+            <SummaryStat label="Trades" value={String(stats.trades)} />
+            <SummaryStat label="Win rate" value={fmtPct(stats.winRate, locale)} />
+            <SummaryStat
+              label="Net P&L"
+              value={fmtSignedMoney(stats.net * fxRate, currency, locale)}
+              valueClass={pnlColor(stats.net)}
+            />
+          </div>
+          <div className="border-t border-border pt-3">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Plan adherence
+            </p>
+            {planned.length > 0 ? (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {planned.map((setup) => (
+                  <Pill key={setup.id}>{setup.name}</Pill>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-2 text-sm text-muted-foreground">No setups selected.</p>
+            )}
+          </div>
+        </Card>
+        <Card className="space-y-3">
+          <h3 className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Trading notes
+          </h3>
+          {plan ? (
+            <p className="line-clamp-6 whitespace-pre-wrap text-sm text-muted-foreground">
+              {stripPlanMeta(plan.body) || "No notes yet."}
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">No session plan saved for this day.</p>
+          )}
+        </Card>
+      </aside>
+    </div>
+  );
+}
+
+function TradingNotesTab({ currency, fxRate }: { currency: string; fxRate: number }) {
+  const locale = intlLocale();
+  const navigate = useNavigate();
+  const filters = useMemo(() => ({}), []);
+  const tradesQ = useTrades(filters);
+  const trades = useMemo(
+    () =>
+      [...(tradesQ.data ?? [])].sort(
+        (a, b) =>
+          new Date(b.closed_at || b.opened_at).getTime() -
+          new Date(a.closed_at || a.opened_at).getTime(),
+      ),
+    [tradesQ.data],
+  );
+  const withNotes = trades.filter((trade) => stripTradeNotes(trade.notes).length > 0).length;
+
+  if (tradesQ.isLoading) return <ListSkeleton rows={6} />;
+
+  if (tradesQ.isError) {
+    return <EmptyState title="Could not load trading notes" hint="Try refreshing the page." />;
+  }
+
+  if (trades.length === 0) {
     return (
-      <Icon
-        size={13}
-        strokeWidth={setup.direction ? 2 : 1.75}
-        aria-hidden
-        className="shrink-0 text-muted-foreground"
+      <EmptyState
+        title="No trades yet"
+        hint="Trading notes appear here after trades are logged or synced."
+        icon={<BookOpen size={28} strokeWidth={1.5} />}
       />
     );
   }
 
   return (
-    <span
-      aria-hidden
-      className={cn(
-        "flex size-9 shrink-0 items-center justify-center rounded-md",
-        tone === "pos"
-          ? "bg-profit/10 text-profit"
-          : tone === "neg"
-            ? "bg-destructive/10 text-destructive"
-            : "bg-accent text-muted-foreground",
-      )}
-    >
-      <Icon size={16} strokeWidth={setup.direction ? 2 : 1.75} />
-    </span>
-  );
-}
-
-function MetricCell({
-  value,
-  valueClass,
-  /** 0–1 ratio rendered as a hairline bar under the value (win rate). */
-  ratio,
-  title,
-}: {
-  value: string;
-  valueClass?: string;
-  ratio?: number;
-  title?: string;
-}) {
-  return (
-    <div className="flex flex-col items-end gap-1" title={title}>
-      <span
-        className={cn(
-          "text-[13px] font-semibold tabular-nums text-foreground",
-          value === "—" && "font-medium text-muted-foreground",
-          valueClass,
-        )}
-      >
-        {value}
-      </span>
-      {/* Slot is reserved in every cell so values keep one baseline across columns. */}
-      <span
-        className={cn(
-          "flex h-[3px] w-full overflow-hidden rounded-full",
-          ratio != null && "bg-accent",
-        )}
-        aria-hidden
-      >
-        {ratio != null ? (
-          <span
-            className="h-full rounded-full bg-profit"
-            style={{ width: `${Math.round(Math.min(Math.max(ratio, 0), 1) * 100)}%` }}
-          />
-        ) : null}
-      </span>
+    <div className="space-y-4">
+      <Card className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Trading Notes
+          </h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Review journal notes per trade. Open a trade to add or edit its notes.
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-2 text-right">
+          <MetricTile label="Trades" value={String(trades.length)} />
+          <MetricTile label="With notes" value={String(withNotes)} />
+        </div>
+      </Card>
+      <ItemGroup className="grid gap-3">
+        {trades.map((trade) => {
+          const notes = stripTradeNotes(trade.notes);
+          const pnl = trade.net_pnl ?? 0;
+          const pnlLabel =
+            trade.net_pnl == null
+              ? "Open"
+              : fmtSignedMoney(pnl * fxRate, currency, locale);
+          return (
+            <Card key={trade.id} className="space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-foreground">{trade.symbol}</span>
+                    <Pill tone={trade.direction === "short" ? "neg" : "pos"}>
+                      {trade.direction}
+                    </Pill>
+                    <Pill>{trade.status}</Pill>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-2 text-[11px] uppercase tracking-wide text-muted-foreground">
+                    <span>{trade.instrument_type || "Trade"}</span>
+                    <span>{fmtDateTime(trade.opened_at, locale)}</span>
+                    {trade.closed_at ? <span>Closed {fmtDateTime(trade.closed_at, locale)}</span> : null}
+                    <span>Hold {fmtDuration(trade.time_in_trade_secs)}</span>
+                  </div>
+                </div>
+                <div className={cn("text-right text-sm font-semibold", pnlColor(pnl))}>
+                  {pnlLabel}
+                </div>
+              </div>
+              <div className="rounded-md border border-border bg-muted/20 p-3">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Journal notes
+                </div>
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-foreground">
+                  {notes || "No journal notes saved for this trade yet."}
+                </p>
+              </div>
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  variant={notes ? "outline" : "default"}
+                  onClick={() => void navigate({ to: "/trades/$id", params: { id: trade.id } })}
+                >
+                  {notes ? "Open trade" : "Add notes"}
+                </Button>
+              </div>
+            </Card>
+          );
+        })}
+      </ItemGroup>
     </div>
   );
 }
+
+function DailyReviewTab({
+  currency,
+  fxRate,
+  initialDate,
+}: {
+  currency: string;
+  fxRate: number;
+  initialDate?: string;
+}) {
+  const locale = intlLocale();
+  const navigate = useNavigate();
+  const [date, setDate] = useState(initialDate || todayInputDate);
+  const notesQ = useNotes(dayBounds(date));
+  const tradesQ = useTrades(dayBounds(date));
+
+  useEffect(() => {
+    if (initialDate) setDate(initialDate);
+  }, [initialDate]);
+
+  const notes = notesQ.data ?? [];
+  const sessionPlan = notes.find((note) => note.type === "session_plan");
+  const dailyLog = notes.find((note) => note.type === "daily_log");
+  const trades = useMemo(
+    () => (tradesQ.data ?? []).filter((trade) => tradeIsForDate(trade, date)),
+    [tradesQ.data, date],
+  );
+  const stats = useMemo(() => {
+    const closed = trades.filter((trade) => trade.net_pnl != null);
+    const wins = closed.filter((trade) => (trade.net_pnl ?? 0) > 0).length;
+    const losses = closed.filter((trade) => (trade.net_pnl ?? 0) < 0).length;
+    const net = closed.reduce((sum, trade) => sum + (trade.net_pnl ?? 0), 0);
+    return {
+      closed: closed.length,
+      wins,
+      losses,
+      winRate: closed.length > 0 ? wins / closed.length : 0,
+      net,
+    };
+  }, [trades]);
+
+  const loading = notesQ.isLoading || tradesQ.isLoading;
+  const error = notesQ.isError || tradesQ.isError;
+
+  if (loading) return <ListSkeleton rows={6} />;
+
+  if (error) {
+    return <EmptyState title="Could not load daily review" hint="Try refreshing the page." />;
+  }
+
+  return (
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(18rem,0.8fr)]">
+      <div className="space-y-4">
+        <Card className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Daily Review
+            </h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Review the plan, daily log, and trades for one session day.
+            </p>
+          </div>
+          <input
+            type="date"
+            value={date}
+            onChange={(event) => setDate(event.target.value)}
+            className="h-9 rounded-md border border-border bg-muted px-3 text-sm text-foreground outline-none focus-visible:outline-2 focus-visible:outline-ring"
+          />
+        </Card>
+
+        <Card className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Session Plan
+            </h3>
+            {sessionPlan ? <Pill>Saved</Pill> : <Pill tone="amber">No plan</Pill>}
+          </div>
+          <p className="whitespace-pre-wrap text-sm leading-6 text-foreground">
+            {sessionPlan ? stripTradeNotes(stripPlanMeta(sessionPlan.body)) || "No plan notes saved." : "No session plan saved for this date."}
+          </p>
+        </Card>
+
+        <Card className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Daily Log
+            </h3>
+            {dailyLog ? <Pill>Saved</Pill> : <Pill tone="amber">No log</Pill>}
+          </div>
+          <p className="whitespace-pre-wrap text-sm leading-6 text-foreground">
+            {dailyLog ? stripTradeNotes(dailyLog.body) || "No daily log notes saved." : "No daily log saved for this date."}
+          </p>
+          {dailyLog?.symbols?.length ? (
+            <div className="grid gap-2">
+              {dailyLog.symbols.map((symbol) => (
+                <div key={symbol.symbol} className="rounded-md border border-border bg-muted/20 p-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    {symbol.symbol}
+                  </div>
+                  <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-foreground">
+                    {stripTradeNotes(symbol.body) || "No symbol note saved."}
+                  </p>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </Card>
+
+        <Card className="space-y-3">
+          <h3 className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Trades
+          </h3>
+          {trades.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No trades found for this date.</p>
+          ) : (
+            <div className="grid gap-2">
+              {trades.map((trade) => {
+                const pnl = trade.net_pnl ?? 0;
+                return (
+                  <button
+                    key={trade.id}
+                    type="button"
+                    onClick={() => void navigate({ to: "/trades/$id", params: { id: trade.id } })}
+                    className="grid gap-2 rounded-md border border-border bg-muted/20 p-3 text-left transition-colors hover:bg-accent sm:grid-cols-[1fr_auto]"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-foreground">{trade.symbol}</span>
+                        <Pill tone={trade.direction === "short" ? "neg" : "pos"}>{trade.direction}</Pill>
+                        <Pill>{trade.status}</Pill>
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-2 text-[11px] uppercase tracking-wide text-muted-foreground">
+                        <span>{fmtDateTime(trade.opened_at, locale)}</span>
+                        {trade.closed_at ? <span>Closed {fmtDateTime(trade.closed_at, locale)}</span> : null}
+                        <span>Hold {fmtDuration(trade.time_in_trade_secs)}</span>
+                      </div>
+                    </div>
+                    <div className={cn("text-sm font-semibold tabular-nums", pnlColor(pnl))}>
+                      {trade.net_pnl == null ? "Open" : fmtSignedMoney(pnl * fxRate, currency, locale)}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+      </div>
+
+      <aside className="space-y-4">
+        <Card className="space-y-3">
+          <h3 className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+            That day's execution
+          </h3>
+          <SummaryStat label="Closed trades" value={String(stats.closed)} />
+          <SummaryStat label="Win rate" value={fmtPct(stats.winRate, locale)} />
+          <SummaryStat label="Wins / losses" value={`${stats.wins} / ${stats.losses}`} />
+          <SummaryStat
+            label="Net P&L"
+            value={fmtSignedMoney(stats.net * fxRate, currency, locale)}
+            valueClass={pnlColor(stats.net)}
+          />
+        </Card>
+        <Card className="space-y-3">
+          <h3 className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Review status
+          </h3>
+          <div className="space-y-2 text-sm text-muted-foreground">
+            <div className="flex items-center justify-between gap-3">
+              <span>Session plan</span>
+              <Pill tone={sessionPlan ? "pos" : "amber"}>{sessionPlan ? "Saved" : "Missing"}</Pill>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span>Daily log</span>
+              <Pill tone={dailyLog ? "pos" : "amber"}>{dailyLog ? "Saved" : "Missing"}</Pill>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span>Trades reviewed</span>
+              <Pill tone={trades.length > 0 ? "pos" : "muted"}>{trades.length}</Pill>
+            </div>
+          </div>
+        </Card>
+      </aside>
+    </div>
+  );
+}
+
+function PlayExamples({ setup, compact = false }: { setup: Setup; compact?: boolean }) {
+  const attachments = setup.attachments ?? [];
+  const preview = attachments.slice(0, compact ? 2 : 3);
+  const urls = useAuthedAttachmentUrls(
+    preview.map((att) => att.id),
+    setupsApi.attachmentFileUrl,
+  );
+  if (attachments.length === 0) return null;
+
+  return (
+    <div
+      className={cn("mt-2 flex items-center gap-1.5", compact && "mt-1")}
+                aria-label={`${attachments.length} setup example screenshot${attachments.length === 1 ? "" : "s"}`}
+    >
+      {preview.map((att) => {
+        const src = urls.get(att.id);
+        return (
+          <span
+            key={att.id}
+            className={cn(
+              "flex shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted",
+              compact ? "size-7" : "size-10",
+            )}
+            title={att.filename}
+          >
+            {src ? (
+              <img src={src} alt={att.filename} className="h-full w-full object-cover" />
+            ) : (
+              <ImageIcon size={compact ? 13 : 16} strokeWidth={1.5} aria-hidden />
+            )}
+          </span>
+        );
+      })}
+      {attachments.length > preview.length ? (
+        <span className="text-[11px] tabular-nums text-muted-foreground">
+          +{attachments.length - preview.length}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function collectDrawingPoints(drawings: ChartDrawing[]): PreviewPoint[] {
+  const points: PreviewPoint[] = [];
+  for (const drawing of drawings) {
+    if (drawing.type === "horizontal") {
+      points.push({ time: 0, price: drawing.price });
+    } else if (drawing.type === "vertical") {
+      points.push({ time: drawing.time, price: 0 });
+    } else {
+      points.push(drawing.from, drawing.to);
+    }
+  }
+  return points;
+}
+
+function annotationPreviewBounds(drawings: ChartDrawing[]) {
+  const points = collectDrawingPoints(drawings);
+  const times = points.map((p) => p.time).filter((v) => Number.isFinite(v));
+  const prices = points.map((p) => p.price).filter((v) => Number.isFinite(v));
+  const minTime = Math.min(...times, 0);
+  const maxTime = Math.max(...times, 1);
+  const minPrice = Math.min(...prices, 0);
+  const maxPrice = Math.max(...prices, 1);
+  return {
+    minTime,
+    maxTime: maxTime === minTime ? minTime + 1 : maxTime,
+    minPrice,
+    maxPrice: maxPrice === minPrice ? minPrice + 1 : maxPrice,
+  };
+}
+
+function AnnotationPreviewOverlay({ drawings }: { drawings: ChartDrawing[] }) {
+  const markerId = useMemo(
+    () => `setup-preview-arrow-${drawings[0]?.id.replace(/[^a-zA-Z0-9_-]/g, "") ?? "empty"}`,
+    [drawings],
+  );
+  if (drawings.length === 0) return null;
+  const bounds = annotationPreviewBounds(drawings);
+  const x = (time: number) => 28 + ((time - bounds.minTime) / (bounds.maxTime - bounds.minTime)) * 344;
+  const y = (price: number) => 156 - ((price - bounds.minPrice) / (bounds.maxPrice - bounds.minPrice)) * 132;
+  const lineColor = "rgb(56, 189, 248)";
+
+  return (
+    <svg viewBox="0 0 400 180" className="absolute inset-0 h-full w-full" aria-hidden>
+      <defs>
+        <marker id={markerId} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+          <path d="M 0 0 L 8 4 L 0 8 z" fill={lineColor} />
+        </marker>
+      </defs>
+      {drawings.slice(0, 12).map((drawing) => {
+        if (drawing.type === "horizontal") {
+          const yy = y(drawing.price);
+          return <line key={drawing.id} x1="16" x2="384" y1={yy} y2={yy} stroke={lineColor} strokeWidth="2" />;
+        }
+        if (drawing.type === "vertical") {
+          const xx = x(drawing.time);
+          return <line key={drawing.id} x1={xx} x2={xx} y1="16" y2="164" stroke={lineColor} strokeWidth="2" />;
+        }
+        const x1 = x(drawing.from.time);
+        const y1 = y(drawing.from.price);
+        const x2 = x(drawing.to.time);
+        const y2 = y(drawing.to.price);
+        if (drawing.type === "rectangle") {
+          return (
+            <rect
+              key={drawing.id}
+              x={Math.min(x1, x2)}
+              y={Math.min(y1, y2)}
+              width={Math.abs(x2 - x1)}
+              height={Math.abs(y2 - y1)}
+              fill="rgba(56, 189, 248, 0.14)"
+              stroke={lineColor}
+              strokeWidth="2"
+            />
+          );
+        }
+        if (drawing.type === "curved-arrow") {
+          const cx = (x1 + x2) / 2;
+          const cy = Math.min(y1, y2) - 22;
+          return (
+            <path
+              key={drawing.id}
+              d={`M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`}
+              fill="none"
+              stroke={lineColor}
+              strokeWidth="2"
+              markerEnd={`url(#${markerId})`}
+            />
+          );
+        }
+        if (drawing.type === "fib-projection") {
+          const projection = drawing.to.price - drawing.from.price;
+          return (
+            <g key={drawing.id}>
+              {[0, 0.618, 1, 1.272, 1.618].map((level) => {
+                const yy = y(drawing.to.price + projection * level);
+                return (
+                  <line
+                    key={level}
+                    x1="16"
+                    x2="384"
+                    y1={yy}
+                    y2={yy}
+                    stroke={lineColor}
+                    strokeWidth="1.5"
+                    strokeOpacity={level === 0 || level === 1 ? 0.95 : 0.65}
+                  />
+                );
+              })}
+            </g>
+          );
+        }
+        return (
+          <line
+            key={drawing.id}
+            x1={x1}
+            y1={y1}
+            x2={x2}
+            y2={y2}
+            stroke={lineColor}
+            strokeWidth="2"
+            markerEnd={drawing.type === "arrow" ? `url(#${markerId})` : undefined}
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
+function SetupChartPreview({ setup }: { setup: Setup }) {
+  const first = setup.attachments?.[0];
+  const urls = useAuthedAttachmentUrls(
+    first ? [first.id] : [],
+    setupsApi.attachmentFileUrl,
+  );
+  const src = first ? urls.get(first.id) : undefined;
+  const [drawings, setDrawings] = useState<ChartDrawing[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!setup.symbol) {
+      setDrawings([]);
+      return;
+    }
+    chartAnnotationsApi
+      .get<ChartDrawing>(
+        { entityType: "setup", entityId: setup.id },
+        setup.symbol,
+        SETUP_CHART_INTERVAL,
+      )
+      .then((record) => {
+        const savedDrawings = Array.isArray(record.drawings) ? record.drawings : [];
+        if (!cancelled && savedDrawings.length > 0) setDrawings(savedDrawings);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [setup.id, setup.symbol]);
+
+  return (
+    <div className="relative aspect-[16/9] overflow-hidden rounded-t-lg border-b border-border bg-muted">
+      {src ? (
+        <img src={src} alt={first?.filename ?? setup.name} className="h-full w-full object-cover" />
+      ) : (
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,var(--border)_1px,transparent_1px),linear-gradient(to_bottom,var(--border)_1px,transparent_1px)] bg-[size:14.28%_20%] opacity-45" />
+      )}
+      {!src ? (
+        <svg
+          viewBox="0 0 400 180"
+          className="absolute inset-0 h-full w-full text-primary/75"
+          preserveAspectRatio="none"
+          aria-hidden
+        >
+          <polyline
+            points="0,95 34,86 70,110 104,62 138,75 174,42 212,96 246,83 282,120 318,101 356,132 400,118"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          />
+          <line x1="0" y1="118" x2="400" y2="118" stroke="currentColor" strokeDasharray="3 3" opacity="0.45" />
+        </svg>
+      ) : null}
+      <AnnotationPreviewOverlay drawings={drawings} />
+      <div className="absolute top-3 left-3 rounded-md border border-border bg-background/80 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-foreground backdrop-blur">
+        Setup
+      </div>
+      {drawings.length > 0 ? (
+        <div className="absolute right-3 bottom-3 rounded-md border border-primary/35 bg-background/80 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-primary backdrop-blur">
+          {drawings.length} annotation{drawings.length === 1 ? "" : "s"}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function formatR(value: number | undefined): string {
+  if (value == null || Number.isNaN(value)) return "—";
+  return `${value > 0 ? "+" : ""}${value.toFixed(2)}R`;
+}
+
+function sampleLabel(trades: number): string {
+  if (trades >= 30) return "Reliable sample";
+  if (trades >= 10) return "Building sample";
+  return "Small sample";
+}
+
+function performanceScore(row: SetupRowModel): number {
+  const r = row.group?.r_summary;
+  const sample = Math.min(row.trades / 20, 1);
+  const pf = Math.min(row.pf || 0, 5) / 5;
+  const expectancy = Math.tanh(row.exp / 100);
+  const avgR = r ? Math.tanh(r.avg_r) : 0;
+  const drawdownPenalty = row.group?.max_drawdown ? Math.min(row.group.max_drawdown / 1000, 1) : 0;
+  return sample * (row.winRate * 0.2 + pf * 0.25 + expectancy * 0.25 + avgR * 0.3) - drawdownPenalty * 0.15;
+}
+
+function pickBest(
+  rows: SetupRowModel[],
+  read: (row: SetupRowModel) => number | undefined,
+): SetupRowModel | null {
+  return rows.reduce<SetupRowModel | null>((best, row) => {
+    const value = read(row);
+    if (value == null || Number.isNaN(value)) return best;
+    if (best == null) return row;
+    const bestValue = read(best);
+    return bestValue == null || value > bestValue ? row : best;
+  }, null);
+}
+
+// ---------------------------------------------------------------------------
+// Row pieces
+// ---------------------------------------------------------------------------
 
 interface RowActions {
   onEdit: (setup: Setup) => void;
@@ -265,7 +1176,7 @@ interface SetupActionsProps extends RowActions {
 }
 
 /**
- * Trade, edit and delete stay visible on every play. Delete swaps in a compact
+ * Trade, edit and delete stay visible on every setup. Delete swaps in a compact
  * ✓/✕ confirm in place so the cluster keeps its width. Renders bare buttons —
  * the caller supplies the container (`ItemActions` on chips, the grid's last
  * column on traded rows).
@@ -349,11 +1260,28 @@ interface PlayRowProps extends RowActions {
   fxRate: number;
 }
 
-function TradedPlayRow({ row, currency, fxRate, ...actions }: PlayRowProps) {
+function SetupLibraryCard({
+  row,
+  currency,
+  fxRate,
+  rangeStatus,
+  ...actions
+}: PlayRowProps & { rangeStatus: "traded" | "unused" }) {
   const locale = intlLocale();
-  const { setup, trades, wins, losses, winRate, netPnl, pf, exp } = row;
+  const { setup, trades, winRate, netPnl, pf } = row;
   const subline = setupSubline(setup);
   const money = (v: number) => fmtSignedMoney(v * fxRate, currency, locale);
+  const directionLabel =
+    setup.direction === "short" ? "SHORT" : setup.direction === "long" ? "LONG" : "?";
+  const date = formatSetupDate(setup);
+  const entryValidation = setup.thesis || setup.description || "No entry validation saved.";
+  const exitValidation =
+    planBits(setup).join(" · ") || "No exit or invalidation notes saved.";
+  const notes = setup.checklist?.length
+    ? setup.checklist.join(" · ")
+    : trades > 0
+      ? `${trades} trade${trades === 1 ? "" : "s"} in this range · ${fmtPct(winRate, locale)} WR`
+      : "No notes saved yet.";
 
   return (
     <div
@@ -364,155 +1292,91 @@ function TradedPlayRow({ row, currency, fxRate, ...actions }: PlayRowProps) {
         actions.onEdit(setup);
       }}
       className={cn(
-        "group/play flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2.5",
-        "transition-colors duration-100 hover:bg-accent motion-reduce:transition-none",
-        PLAY_GRID,
+        "group/setup flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-lg border border-border bg-card",
+        "transition-[border-color,background-color,transform] duration-150 hover:border-primary/40 hover:bg-accent/30 motion-reduce:transition-none",
       )}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-3">
-        <PlayIcon setup={setup} tone={netPnl < 0 ? "neg" : "pos"} />
-        <div className="min-w-0">
-          <div className="flex min-w-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => actions.onEdit(setup)}
-              className={cn(
-                "cursor-pointer truncate rounded-sm text-left text-[14px] font-semibold tracking-tight text-foreground",
-                "outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-              )}
-            >
-              {setup.name}
-            </button>
+      <SetupChartPreview setup={setup} />
+      <div className="flex flex-1 flex-col gap-3 p-4">
+        <div className="flex min-w-0 items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => actions.onEdit(setup)}
+                className={cn(
+                  "cursor-pointer truncate rounded-sm text-left text-[15px] font-semibold tracking-tight text-foreground",
+                  "outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                )}
+              >
+                {setup.name}
+              </button>
+              <Pill tone={rangeStatus === "traded" ? "pos" : "accent"} className="px-1.5 py-0 text-[10px]">
+                {rangeStatus === "traded" ? "Traded" : "Not traded"}
+              </Pill>
+            </div>
+            {date ? (
+              <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                <CalendarDays size={12} strokeWidth={1.75} aria-hidden />
+                {date}
+              </p>
+            ) : null}
+          </div>
+          <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
             {setup.symbol ? (
               <Pill tone="accent" className="px-1.5 py-0 text-[10px]">
                 {setup.symbol}
-                {setup.direction ? ` · ${setup.direction.toUpperCase()}` : ""}
               </Pill>
             ) : null}
+            <Pill tone="muted" className="px-1.5 py-0 text-[10px]">
+              {directionLabel}
+            </Pill>
           </div>
-          {subline ? (
-            <p className="mt-0.5 truncate text-[12px] leading-relaxed text-muted-foreground">
-              {subline}
-            </p>
-          ) : null}
-          <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[11px] tabular-nums whitespace-nowrap text-muted-foreground xl:hidden">
-            <span>
-              {trades} trade{trades === 1 ? "" : "s"}
-            </span>
-            <span aria-hidden>·</span>
-            <span>{fmtPct(winRate, locale)} WR</span>
-            <span aria-hidden>·</span>
-            <span className={cn("font-semibold", pnlColor(netPnl))}>{money(netPnl)}</span>
-          </p>
         </div>
+
+        <div className="grid gap-3 text-[12px] leading-relaxed">
+          <div>
+            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Entry triggers
+            </div>
+            <p className="line-clamp-2 text-foreground">{entryValidation}</p>
+          </div>
+          <div>
+            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Exit & invalidation
+            </div>
+            <p className="line-clamp-2 text-foreground">{exitValidation}</p>
+          </div>
+          <div>
+            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Notes
+            </div>
+            <p className="line-clamp-2 text-muted-foreground">{notes}</p>
+          </div>
+        </div>
+
+        {subline ? <PlayExamples setup={setup} compact /> : null}
+
+        {rangeStatus === "traded" ? (
+          <div className="grid grid-cols-2 gap-2 border-t border-border pt-3 text-[11px] tabular-nums text-muted-foreground sm:grid-cols-4">
+            <span>{trades} trade{trades === 1 ? "" : "s"}</span>
+            <span>{fmtPct(winRate, locale)} WR</span>
+            <span>PF {pf > 0 ? pf.toFixed(2) : "—"}</span>
+            <span className={cn("font-semibold", pnlColor(netPnl))}>{money(netPnl)}</span>
+          </div>
+        ) : null}
       </div>
 
-      <div className="hidden xl:contents">
-        <MetricCell value={String(trades)} />
-        <MetricCell
-          value={fmtPct(winRate, locale)}
-          ratio={winRate}
-          title={`${wins} win${wins === 1 ? "" : "s"} · ${losses} loss${losses === 1 ? "" : "es"}`}
-        />
-        <MetricCell value={pf > 0 ? pf.toFixed(2) : "—"} />
-        <MetricCell value={money(exp)} valueClass={pnlColor(exp)} />
-        <MetricCell value={money(netPnl)} valueClass={cn("text-[14px]", pnlColor(netPnl))} />
-      </div>
-
-      <ItemActions className="gap-0.5 xl:justify-end">
+      <ItemActions className="border-t border-border px-3 py-2">
         <SetupActions setup={setup} {...actions} />
       </ItemActions>
     </div>
   );
 }
 
-/**
- * Idle plays are chips sized to their own name rather than cells in a stretched
- * grid: name and actions stay adjacent, so nothing floats in a column of gutter.
- * `ItemContent` is deliberately skipped — its `flex-1` is what would stretch the
- * name away from the buttons. Detail (thesis, levels, checklist) lives in the
- * editor these chips open.
- */
-function UnusedPlayChip({ row, ...actions }: { row: SetupRowModel } & RowActions) {
-  const { setup } = row;
-
-  return (
-    <Item
-      variant="muted"
-      size="sm"
-      onClick={(e) => {
-        // Chip surface opens the editor; the trade/edit/delete buttons stay their own targets.
-        if ((e.target as HTMLElement).closest("button")) return;
-        actions.onEdit(setup);
-      }}
-      className="w-fit cursor-pointer gap-2 py-1 pr-1 pl-2.5 hover:bg-accent"
-      title={setupSubline(setup) || undefined}
-    >
-      <PlayIcon setup={setup} tone="muted" chip />
-      <ItemTitle className="gap-1.5 text-[13px] tracking-tight">
-        <span className="max-w-[14rem] truncate">{setup.name}</span>
-        {setup.symbol ? (
-          <span className="shrink-0 text-[11px] tracking-wide text-primary">{setup.symbol}</span>
-        ) : null}
-      </ItemTitle>
-      <ItemActions className="gap-0.5">
-        <SetupActions setup={setup} {...actions} />
-      </ItemActions>
-    </Item>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Header pieces
 // ---------------------------------------------------------------------------
-
-function ColumnSortButton({
-  label,
-  sortKey,
-  active,
-  dir,
-  onSort,
-  align = "end",
-}: {
-  label: string;
-  sortKey: SortKey;
-  active: boolean;
-  dir: SortDir;
-  onSort: (key: SortKey) => void;
-  align?: "start" | "end";
-}) {
-  return (
-    <button
-      type="button"
-      onClick={() => onSort(sortKey)}
-      aria-label={`Sort by ${label}`}
-      className={cn(
-        "group/col flex cursor-pointer items-center gap-1 rounded-sm outline-none",
-        align === "start" ? "justify-self-start" : "justify-end",
-        "text-[10px] font-medium tracking-[0.08em] uppercase",
-        "transition-colors duration-150 hover:text-foreground motion-reduce:transition-none",
-        "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-        active ? "text-foreground" : "text-muted-foreground",
-      )}
-    >
-      {label}
-      {active ? (
-        dir === "asc" ? (
-          <ChevronUp size={11} strokeWidth={2} aria-hidden />
-        ) : (
-          <ChevronDown size={11} strokeWidth={2} aria-hidden />
-        )
-      ) : (
-        <ChevronsUpDown
-          size={11}
-          strokeWidth={2}
-          aria-hidden
-          className="opacity-0 transition-opacity group-hover/col:opacity-60"
-        />
-      )}
-    </button>
-  );
-}
 
 function SummaryStat({
   label,
@@ -543,6 +1407,151 @@ function SummaryStat({
   );
 }
 
+function PerformanceStat({
+  label,
+  row,
+  value,
+  sub,
+  valueClass,
+}: {
+  label: string;
+  row: SetupRowModel | null;
+  value: string;
+  sub?: string;
+  valueClass?: string;
+}) {
+  return (
+    <div className="min-w-0 rounded-md border border-border bg-card px-3 py-3">
+      <span className="text-[10px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
+        {label}
+      </span>
+      <div className="mt-2 flex min-w-0 items-baseline justify-between gap-3">
+        <span className="truncate text-[13px] font-semibold text-foreground">
+          {row?.setup.name ?? "—"}
+        </span>
+        <span className={cn("shrink-0 text-[13px] font-semibold tabular-nums", valueClass)}>
+          {value}
+        </span>
+      </div>
+      {sub ? <p className="mt-1 truncate text-[11px] text-muted-foreground">{sub}</p> : null}
+    </div>
+  );
+}
+
+function PlaybookPerformancePanel({
+  rows,
+  currency,
+  fxRate,
+}: {
+  rows: SetupRowModel[];
+  currency: string;
+  fxRate: number;
+}) {
+  const locale = intlLocale();
+  const money = (v: number) => fmtSignedMoney(v * fxRate, currency, locale);
+  const ranked = [...rows].sort((a, b) => performanceScore(b) - performanceScore(a));
+  const bestOverall = ranked[0] ?? null;
+  const mostProfitable = pickBest(rows, (row) => row.netPnl);
+  const bestExpectancy = pickBest(rows, (row) => row.exp);
+  const bestR = pickBest(rows, (row) => row.group?.r_summary?.avg_r);
+
+  return (
+    <Card>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="text-[13px] font-semibold tracking-tight text-foreground">
+            Setup Library performance
+          </h3>
+          <p className="mt-0.5 text-[12px] text-muted-foreground">
+            Ranking combines profitability, expectancy, R stats, drawdown, and sample size.
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <PerformanceStat
+          label="Best performer"
+          row={bestOverall}
+          value={bestOverall ? `${Math.round(performanceScore(bestOverall) * 100)}` : "—"}
+          sub={bestOverall ? sampleLabel(bestOverall.trades) : undefined}
+        />
+        <PerformanceStat
+          label="Most profitable"
+          row={mostProfitable}
+          value={mostProfitable ? money(mostProfitable.netPnl) : "—"}
+          valueClass={mostProfitable ? pnlColor(mostProfitable.netPnl) : undefined}
+          sub={mostProfitable ? `${mostProfitable.trades} trades` : undefined}
+        />
+        <PerformanceStat
+          label="Best expectancy"
+          row={bestExpectancy}
+          value={bestExpectancy ? money(bestExpectancy.exp) : "—"}
+          valueClass={bestExpectancy ? pnlColor(bestExpectancy.exp) : undefined}
+          sub={bestExpectancy ? `${fmtPct(bestExpectancy.winRate, locale)} win rate` : undefined}
+        />
+        <PerformanceStat
+          label="Best average R"
+          row={bestR}
+          value={bestR ? formatR(bestR.group?.r_summary?.avg_r) : "—"}
+          valueClass={bestR ? pnlColor(bestR.group?.r_summary?.avg_r ?? 0) : undefined}
+          sub={bestR ? `${bestR.group?.r_summary?.excluded ?? 0} trades missing risk` : undefined}
+        />
+      </div>
+
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full min-w-[46rem] text-left text-[12px]">
+          <thead className="text-[10px] tracking-[0.08em] text-muted-foreground uppercase">
+            <tr className="border-b border-border">
+              <th className="py-2 pr-3 font-medium">Setup</th>
+              <th className="px-3 py-2 text-right font-medium">Sample</th>
+              <th className="px-3 py-2 text-right font-medium">Avg R</th>
+              <th className="px-3 py-2 text-right font-medium">Total R</th>
+              <th className="px-3 py-2 text-right font-medium">Avg win</th>
+              <th className="px-3 py-2 text-right font-medium">Avg loss</th>
+              <th className="px-3 py-2 text-right font-medium">Drawdown</th>
+              <th className="py-2 pl-3 text-right font-medium">Missing risk</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ranked.map((row) => {
+              const r = row.group?.r_summary;
+              const drawdown = row.group?.max_drawdown ?? 0;
+              return (
+                <tr key={row.setup.id} className="border-b border-border/70 last:border-0">
+                  <td className="py-2 pr-3 font-medium text-foreground">{row.setup.name}</td>
+                  <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
+                    {sampleLabel(row.trades)}
+                  </td>
+                  <td className={cn("px-3 py-2 text-right tabular-nums", pnlColor(r?.avg_r ?? 0))}>
+                    {formatR(r?.avg_r)}
+                  </td>
+                  <td
+                    className={cn("px-3 py-2 text-right tabular-nums", pnlColor(r?.net_pnl ?? 0))}
+                  >
+                    {formatR(r?.net_pnl)}
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums text-profit">
+                    {money(row.group?.summary.avg_win ?? 0)}
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums text-destructive">
+                    {money(-(row.group?.summary.avg_loss ?? 0))}
+                  </td>
+                  <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">
+                    {fmtSignedMoney(-drawdown * fxRate, currency, locale)}
+                  </td>
+                  <td className="py-2 pl-3 text-right tabular-nums text-muted-foreground">
+                    {r?.excluded ?? row.trades}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Main export
 // ---------------------------------------------------------------------------
@@ -553,6 +1562,9 @@ export function PlaybookView({
   setupsError,
   breakdown,
   currency,
+  initialTab = "setup-library",
+  initialDate,
+  onTabChange,
   onDelete,
 }: PlaybookViewProps) {
   usePrivacyMode();
@@ -565,6 +1577,16 @@ export function PlaybookView({
   const [sort, setSort] = useState<SortKey>("name");
   const [dir, setDir] = useState<SortDir>("asc");
   const [hideUnused, setHideUnused] = useState(false);
+  const [activeTab, setActiveTab] = useState<PlaybookTab>(initialTab);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  const selectTab = (tab: PlaybookTab) => {
+    setActiveTab(tab);
+    onTabChange?.(tab);
+  };
 
   const rows = useMemo(() => buildRows(setups, breakdown), [setups, breakdown]);
   const traded = useMemo(
@@ -597,20 +1619,22 @@ export function PlaybookView({
     return { trades, wins, netPnl, winRate: trades > 0 ? wins / trades : 0, best };
   }, [traded]);
 
-  function sortBy(key: SortKey) {
-    if (key === sort) {
-      setDir((d) => (d === "asc" ? "desc" : "asc"));
-      return;
-    }
-    setSort(key);
-    setDir(DEFAULT_DIR[key]);
-  }
-
   function convertSetup(setup: Setup) {
+    let side: "long" | "short" | undefined =
+      setup.direction === "short" ? "short" : setup.direction === "long" ? "long" : undefined;
+    if (!side) {
+      const answer = window.prompt(
+        `Choose direction for "${setup.name}" before creating the trade: long or short`,
+        "",
+      );
+      const normalized = answer?.trim().toLowerCase();
+      if (normalized !== "long" && normalized !== "short") return;
+      side = normalized;
+    }
     openTradeFromSetup({
       setupId: setup.id,
       symbol: setup.symbol || undefined,
-      side: setup.direction === "short" ? "short" : setup.direction === "long" ? "long" : undefined,
+      side,
       target: setup.target_price != null ? String(setup.target_price) : undefined,
       stop: setup.stop_price != null ? String(setup.stop_price) : undefined,
       notes: setup.thesis || setup.description || undefined,
@@ -626,16 +1650,64 @@ export function PlaybookView({
   };
 
   const subtitle = () => {
-    if (setups.length === 0) return "Define your plays once, then log trades straight from them.";
-    const plays = `${setups.length} play${setups.length === 1 ? "" : "s"}`;
-    if (traded.length === 0) return `${plays} · none traded in this range`;
-    return `${plays} · ${traded.length} traded in this range`;
+    if (setups.length === 0) return "Define your setups once, then log trades straight from them.";
+    const setupCount = `${setups.length} setup${setups.length === 1 ? "" : "s"}`;
+    if (traded.length === 0) return `${setupCount} · none traded in this range`;
+    return `${setupCount} · ${traded.length} traded in this range`;
   };
 
-  const header = (
-    <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+  const playbookTabs: { id: PlaybookTab; label: string; count: number | null }[] = [
+    { id: "daily-review", label: "Daily Review", count: null },
+    { id: "trading-notes", label: "Trading Notes", count: null },
+    { id: "session-plan", label: "Session Plan", count: null },
+    { id: "setup-library", label: "Setup Library", count: setups.length },
+  ];
+
+  const playbookHeader = (
+    <header className="border-b border-border pb-4">
+      <div>
+        <h1 className="text-[15px] font-semibold uppercase tracking-wide text-foreground">
+          The Playbook
+        </h1>
+        <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
+          Review your trading days and turn repeatable patterns into setups.
+        </p>
+      </div>
+      <div
+        role="tablist"
+        aria-label="Playbook sections"
+        className="mt-5 flex gap-2 overflow-x-auto pb-1"
+      >
+        {playbookTabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            onClick={() => selectTab(tab.id)}
+            className={cn(
+              "inline-flex h-9 shrink-0 items-center gap-2 rounded-md border px-3 text-[12px] font-medium transition-colors",
+              activeTab === tab.id
+                ? "border-border bg-surface text-foreground shadow-sm"
+                : "border-transparent text-muted-foreground hover:border-border hover:text-foreground",
+            )}
+          >
+            {tab.label}
+            {tab.count != null ? (
+              <span className="rounded-full border border-border bg-background px-1.5 py-0.5 text-[10px] tabular-nums text-muted-foreground">
+                {tab.count}
+              </span>
+            ) : null}
+          </button>
+        ))}
+      </div>
+    </header>
+  );
+
+  const setupLibraryHeader = (
+    <section className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
       <div className="min-w-0">
-        <h2 className="text-[15px] font-semibold tracking-tight text-foreground">Playbook</h2>
+        <h2 className="text-[15px] font-semibold tracking-tight text-foreground">Setup Library</h2>
         <p className="mt-0.5 text-[12px] leading-relaxed text-muted-foreground">{subtitle()}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -649,7 +1721,7 @@ export function PlaybookView({
             />
             <NativeSelect
               size="sm"
-              aria-label="Sort plays"
+              aria-label="Sort setups"
               value={sort}
               onChange={(e) => {
                 const key = e.target.value as SortKey;
@@ -692,7 +1764,7 @@ export function PlaybookView({
           New setup
         </Button>
       </div>
-    </header>
+    </section>
   );
 
   const summaryCard = (
@@ -701,7 +1773,7 @@ export function PlaybookView({
         <SummaryStat
           label="Plays traded"
           value={`${traded.length}/${setups.length}`}
-          sub={unused.length > 0 ? `${unused.length} idle` : "All plays in use"}
+          sub={unused.length > 0 ? `${unused.length} idle` : "All setups in use"}
         />
         <SummaryStat label="Trades" value={String(totals.trades)} />
         <SummaryStat
@@ -716,7 +1788,7 @@ export function PlaybookView({
         />
         {totals.best ? (
           <SummaryStat
-            label="Top play"
+            label="Top setup"
             value={totals.best.setup.name}
             valueClass="tracking-tight"
             sub={fmtSignedMoney(totals.best.netPnl * fxRate, currency, locale)}
@@ -731,42 +1803,18 @@ export function PlaybookView({
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4">
         <h3 className="text-xs font-medium text-muted-foreground">Traded in this range</h3>
         <span className="text-[11px] tabular-nums text-muted-foreground">
-          {traded.length} play{traded.length === 1 ? "" : "s"}
+          {traded.length} setup{traded.length === 1 ? "" : "s"}
         </span>
       </div>
 
-      <div className={cn("hidden px-4 pt-3 pb-1", PLAY_GRID)}>
-        {/* Offset by the row icon (size-9 + gap-3) so the label sits over the names. */}
-        <span className="pl-12">
-          <ColumnSortButton
-            label="Play"
-            sortKey="name"
-            active={sort === "name"}
-            dir={dir}
-            onSort={sortBy}
-            align="start"
-          />
-        </span>
-        {METRIC_COLUMNS.map((col) => (
-          <ColumnSortButton
-            key={col.key}
-            label={col.label}
-            sortKey={col.key}
-            active={sort === col.key}
-            dir={dir}
-            onSort={sortBy}
-          />
-        ))}
-        <span />
-      </div>
-
-      <ItemGroup className="mt-1 gap-0.5 px-2">
+      <ItemGroup className="mt-3 grid gap-4 px-4 sm:grid-cols-2 xl:grid-cols-3">
         {traded.map((row) => (
-          <TradedPlayRow
+          <SetupLibraryCard
             key={row.setup.id}
             row={row}
             currency={displayCurrency}
             fxRate={fxRate}
+            rangeStatus="traded"
             {...rowActions}
           />
         ))}
@@ -779,12 +1827,19 @@ export function PlaybookView({
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4">
         <h3 className="text-xs font-medium text-muted-foreground">Not traded in this range</h3>
         <span className="text-[11px] tabular-nums text-muted-foreground">
-          {unused.length} play{unused.length === 1 ? "" : "s"}
+          {unused.length} setup{unused.length === 1 ? "" : "s"}
         </span>
       </div>
-      <ItemGroup className="mt-3 flex-row flex-wrap gap-2 px-4">
+      <ItemGroup className="mt-3 grid gap-4 px-4 sm:grid-cols-2 xl:grid-cols-3">
         {unused.map((row) => (
-          <UnusedPlayChip key={row.setup.id} row={row} {...rowActions} />
+          <SetupLibraryCard
+            key={row.setup.id}
+            row={row}
+            currency={displayCurrency}
+            fxRate={fxRate}
+            rangeStatus="unused"
+            {...rowActions}
+          />
         ))}
       </ItemGroup>
     </Card>
@@ -801,7 +1856,7 @@ export function PlaybookView({
       return (
         <EmptyState
           title="No setups yet"
-          hint="Define your edge — thesis, levels, and checklist — then log trades from each play."
+          hint="Define your edge — thesis, levels, and checklist — then log trades from each setup."
           icon={<BookOpen size={28} strokeWidth={1.5} />}
           actions={
             <Button type="button" onClick={() => openModal("new-setup")}>
@@ -816,8 +1871,8 @@ export function PlaybookView({
     if (traded.length === 0 && hideUnused) {
       return (
         <EmptyState
-          title="No traded plays"
-          hint="Every play is still unused in this date range. Log a trade or show unused plays."
+          title="No traded setups"
+          hint="Every setup is still unused in this date range. Log a trade or show unused setups."
           icon={<BookOpen size={28} strokeWidth={1.5} />}
           actions={
             <Button type="button" variant="outline" onClick={() => setHideUnused(false)}>
@@ -831,6 +1886,9 @@ export function PlaybookView({
     return (
       <>
         {traded.length > 0 ? summaryCard : null}
+        {traded.length > 0 ? (
+          <PlaybookPerformancePanel rows={traded} currency={displayCurrency} fxRate={fxRate} />
+        ) : null}
         {traded.length > 0 ? tradedCard : null}
         {unused.length > 0 && !hideUnused ? unusedCard : null}
       </>
@@ -839,8 +1897,26 @@ export function PlaybookView({
 
   return (
     <Page>
-      {header}
-      {renderContent()}
+      {playbookHeader}
+      {activeTab === "session-plan" ? (
+        <SessionPlanTab
+          setups={setups}
+          currency={displayCurrency}
+          fxRate={fxRate}
+          initialDate={initialDate}
+        />
+      ) : activeTab === "trading-notes" ? (
+        <TradingNotesTab currency={displayCurrency} fxRate={fxRate} />
+      ) : activeTab === "daily-review" ? (
+        <DailyReviewTab currency={displayCurrency} fxRate={fxRate} initialDate={initialDate} />
+      ) : activeTab === "setup-library" ? (
+        <>
+          {setupLibraryHeader}
+          {renderContent()}
+        </>
+      ) : (
+        <DailyReviewTab currency={displayCurrency} fxRate={fxRate} initialDate={initialDate} />
+      )}
     </Page>
   );
 }

@@ -35,6 +35,13 @@ export function TradeSummaryCard({
   useDisplayTimePrefs();
   const locale = intlLocale();
   const currency = trade.pnl_currency;
+  const price = (value: number | null) =>
+    value == null
+      ? "—"
+      : value.toLocaleString(locale, {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 8,
+        });
   const status = tradeStatus(trade);
   const net = trade.net_pnl;
   const optionContract = optionContractFromFills(trade.fills);
@@ -172,9 +179,9 @@ export function TradeSummaryCard({
             numbers, a third of the height, and the same tile treatment the
             home page gives its metrics. */}
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-          <StatCell label="Entry">{fmtMoney(trade.avg_entry_price, currency, locale)}</StatCell>
+          <StatCell label="Entry">{price(trade.avg_entry_price)}</StatCell>
           <StatCell label="Exit">
-            {trade.avg_exit_price != null ? fmtMoney(trade.avg_exit_price, currency, locale) : "—"}
+            {price(trade.avg_exit_price)}
           </StatCell>
           <StatCell
             label="Size"
@@ -220,3 +227,4 @@ export function TradeSummaryCard({
     </Card>
   );
 }
+

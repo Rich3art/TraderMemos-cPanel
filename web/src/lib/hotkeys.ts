@@ -105,6 +105,7 @@ export const APP_HOTKEYS = {
   "action-new-trade": { keys: "c>t", label: formatHotkeyLabel("c>t") },
   "action-new-setup": { keys: "c>s", label: formatHotkeyLabel("c>s") },
   "action-new-note": { keys: "c>n", label: formatHotkeyLabel("c>n") },
+  "action-new-guide": { keys: "c>g", label: formatHotkeyLabel("c>g") },
   "tool-size": { keys: "mod+shift+p", label: formatHotkeyLabel("mod+shift+p") },
 } as const satisfies Record<string, HotkeyBinding>;
 

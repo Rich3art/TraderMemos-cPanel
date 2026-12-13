@@ -23,6 +23,7 @@ func testServerWithEcon(t *testing.T, feed http.HandlerFunc) *api.Server {
 	t.Helper()
 	conn, err := db.Open(filepath.Join(t.TempDir(), "t.db"))
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
 	require.NoError(t, db.Migrate(conn))
 	q := store.New(conn)
 	j := auth.NewJWT("test")

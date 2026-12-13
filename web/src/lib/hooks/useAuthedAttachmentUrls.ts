@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { getBaseUrl, getToken } from "@/lib/api/client";
 
 /** Stable blob URLs for authenticated attachment previews (revoked on unmount / id removal). */
-export function useAuthedAttachmentUrls(attachmentIds: readonly string[]) {
+const defaultAttachmentFileUrl = (id: string) => `${getBaseUrl()}/attachments/${id}/file`;
+
+export function useAuthedAttachmentUrls(
+  attachmentIds: readonly string[],
+  fileUrlForId: (id: string) => string = defaultAttachmentFileUrl,
+) {
   const cacheRef = useRef<Map<string, string>>(new Map());
   const [, bump] = useState(0);
   const keys = [...attachmentIds].sort().join("|");
@@ -17,7 +22,7 @@ export function useAuthedAttachmentUrls(attachmentIds: readonly string[]) {
     for (const id of ids) {
       if (cacheRef.current.has(id)) continue;
       const t = getToken();
-      void fetch(`${getBaseUrl()}/attachments/${id}/file`, {
+      void fetch(fileUrlForId(id), {
         headers: t ? { Authorization: `Bearer ${t}` } : {},
       })
         .then((r) => {
@@ -43,7 +48,7 @@ export function useAuthedAttachmentUrls(attachmentIds: readonly string[]) {
     return () => {
       cancelled = true;
     };
-  }, [keys]);
+  }, [keys, fileUrlForId]);
 
   useEffect(
     () => () => {

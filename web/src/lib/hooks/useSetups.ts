@@ -29,3 +29,33 @@ export function useDeleteSetup() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["setups"] }),
   });
 }
+
+export function useSetupAttachments(setupId: string | null) {
+  return useQuery({
+    queryKey: ["setup-attachments", setupId],
+    queryFn: () => setupsApi.listAttachments(setupId ?? ""),
+    enabled: Boolean(setupId),
+  });
+}
+
+export function useUploadSetupAttachment(setupId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (formData: FormData) => setupsApi.uploadAttachment(setupId ?? "", formData),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["setup-attachments", setupId] });
+      queryClient.invalidateQueries({ queryKey: ["setups"] });
+    },
+  });
+}
+
+export function useDeleteSetupAttachment(setupId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (attachmentId: string) => setupsApi.deleteAttachment(attachmentId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["setup-attachments", setupId] });
+      queryClient.invalidateQueries({ queryKey: ["setups"] });
+    },
+  });
+}

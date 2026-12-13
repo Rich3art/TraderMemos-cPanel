@@ -61,6 +61,13 @@ export function useBreakdown(by: string, filters: Filters) {
   });
 }
 
+export function usePlaybookAnalytics(filters: Filters) {
+  return useQuery({
+    queryKey: ["analytics", "playbooks", filters],
+    queryFn: () => analyticsApi.playbooks(filters),
+  });
+}
+
 export function useExecutionScore(filters: Filters, bucket: "week" | "month") {
   return useQuery({
     queryKey: ["analytics", "execution-score", bucket, filters],

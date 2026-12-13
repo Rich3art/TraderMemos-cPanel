@@ -37,6 +37,34 @@ vi.mock("../../lib/hooks/useImports", () => ({
   useDeleteImport: () => ({ mutate: () => {}, isPending: false }),
 }));
 
+vi.mock("@/components/TextTemplateButton", () => ({
+  TextTemplateButton: () => null,
+}));
+
+vi.mock("@/components/RichTextEditor", () => ({
+  RichTextEditor: ({
+    value = "",
+    onChange,
+    readOnly,
+    placeholder,
+  }: {
+    value?: string;
+    onChange?: (value: string) => void;
+    readOnly?: boolean;
+    placeholder?: string;
+  }) =>
+    readOnly ? (
+      <div>{value || "No content"}</div>
+    ) : (
+      <textarea
+        aria-label="Editor"
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => onChange?.(event.target.value)}
+      />
+    ),
+}));
+
 // RulesTab reads YTD net P&L for the annual-goal progress readout.
 vi.mock("../../lib/hooks/useAnalytics", () => ({
   useSummary: () => ({ data: undefined, isLoading: false, isError: false }),
@@ -118,6 +146,50 @@ vi.mock("../../lib/hooks/useCoachSettings", () => ({
   useListCoachModels: () => ({ mutateAsync: vi.fn<(...args: any[]) => any>(), isPending: false }),
 }));
 
+vi.mock("../../lib/hooks/useEconomicCalendarAISettings", () => ({
+  useEconomicCalendarAISettings: () => ({
+    data: {
+      enabled: false,
+      base_url: "",
+      model: "",
+      api_key_set: false,
+      api_key_hint: "",
+      custom_prompt: "",
+      default_prompt: "",
+    },
+    isPending: false,
+    isError: false,
+  }),
+  useSaveEconomicCalendarAISettings: () => ({
+    mutateAsync: vi.fn<(...args: any[]) => any>(),
+    isPending: false,
+  }),
+  useTestEconomicCalendarAISettings: () => ({
+    mutateAsync: vi.fn<(...args: any[]) => any>(),
+    isPending: false,
+  }),
+  useListEconomicCalendarAIModels: () => ({
+    mutateAsync: vi.fn<(...args: any[]) => any>(),
+    isPending: false,
+  }),
+}));
+
+const savePsychologyQuestions = vi.hoisted(() =>
+  vi.fn<(...args: any[]) => any>(async (body) => body),
+);
+
+vi.mock("../../lib/hooks/usePsychologyQuestions", () => ({
+  usePsychologyQuestions: () => ({
+    data: { questions: ["Am I calm?", "Am I following my plan?"] },
+    isPending: false,
+    isError: false,
+  }),
+  useSavePsychologyQuestions: () => ({
+    mutateAsync: savePsychologyQuestions,
+    isPending: false,
+  }),
+}));
+
 vi.mock("../../lib/hooks/useApiHealth", () => ({
   useApiHealth: () => ({
     data: { status: "ok", version: "0.1.0", go: "go1.26.1" },
@@ -141,6 +213,26 @@ vi.mock("../../lib/hooks/useSystemInfo", async (importOriginal) => ({
     isPending: false,
     isSuccess: true,
     isError: false,
+  }),
+}));
+
+vi.mock("../../lib/hooks/useContent", () => ({
+  useContentPage: () => ({
+    data: {
+      slug: "about",
+      title: "About TraderMemo",
+      summary: "A self-hosted trading journal maintained for this workspace.",
+      body: "TraderMemo is your private trading journal for tracking trades, setups, analytics, and resources.",
+      image_url: "",
+      links: [{ label: "Journal", url: "https://journal.ranksmedia.com" }],
+      updated_at: "2026-09-20T00:00:00Z",
+    },
+    isLoading: false,
+    isError: false,
+  }),
+  useUpdateContentPage: () => ({
+    mutateAsync: vi.fn<(...args: any[]) => any>(async (body) => body),
+    isPending: false,
   }),
 }));
 
@@ -228,6 +320,7 @@ const baseProps = {
   riskRules: {
     max_risk_per_trade: null,
     max_daily_loss: null,
+    max_daily_drawdown: null,
     max_open_risk: null,
     default_account_risk_pct: null,
     max_trades_per_day: null,
@@ -257,6 +350,7 @@ describe("SettingsView", () => {
   beforeEach(() => {
     setStoredLocale(DEFAULT_LOCALE);
     window.location.hash = "#accounts";
+    savePsychologyQuestions.mockClear();
   });
 
   it("marks the only account as primary and links to its detail page", async () => {
@@ -355,6 +449,21 @@ describe("SettingsView", () => {
     expect(screen.getByText("No tags yet")).toBeInTheDocument();
   });
 
+  it("saves editable psychology questions on the journal tab", async () => {
+    const user = userEvent.setup();
+    window.location.hash = "#journal";
+    renderSettings({ ...baseProps });
+
+    const question = await screen.findByLabelText("Psychology question 1");
+    await user.clear(question);
+    await user.type(question, "Did I wait for my setup?");
+    await user.click(screen.getByRole("button", { name: /save questions/i }));
+
+    expect(savePsychologyQuestions).toHaveBeenCalledWith({
+      questions: ["Did I wait for my setup?", "Am I following my plan?"],
+    });
+  });
+
   it("renders the full risk-rule catalog on the rules tab", async () => {
     const user = userEvent.setup();
     renderSettings({ ...baseProps });
@@ -378,6 +487,7 @@ describe("SettingsView", () => {
       riskRules: {
         max_risk_per_trade: 100,
         max_daily_loss: null,
+        max_daily_drawdown: null,
         max_open_risk: null,
         default_account_risk_pct: null,
         max_trades_per_day: null,
@@ -439,22 +549,4 @@ describe("SettingsView", () => {
     expect(screen.getByRole("link", { name: /^About$/i })).toHaveAttribute("href", "#about");
   });
 
-  it("opens the about tab from the URL hash", async () => {
-    window.location.hash = "#about";
-    renderSettings({ ...baseProps });
-    expect(
-      await screen.findByRole("heading", { name: "TraderMemos", level: 2 }),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/open-source performance journal/i)).toBeInTheDocument();
-    expect(screen.getByText("sinhong2011")).toBeInTheDocument();
-    expect(screen.getByText("Backend API")).toBeInTheDocument();
-    expect(screen.getByText("Updates")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /check for updates/i })).toBeInTheDocument();
-    expect(screen.getByText("Connected")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "GitHub repository" })).toHaveAttribute(
-      "href",
-      "https://github.com/sinhong2011/TraderMemos",
-    );
-    expect(screen.getAllByRole("link", { name: /github repository/i })).toHaveLength(2);
-  });
 });

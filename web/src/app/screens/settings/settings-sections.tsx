@@ -3,8 +3,11 @@ import { Link } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
 import {
   Building2,
+  Bell,
+  Brain,
   ChevronRight,
   Check,
+  Clock3,
   Crosshair,
   Download,
   Hash,
@@ -47,6 +50,7 @@ import { ApiError, editableApiBaseUrl, getCustomApiBaseUrl, setBaseUrl } from "@
 import { applyParsedAppConfig, buildAppConfigExport, parseAppConfig } from "@/lib/appConfig";
 import { computeAnnualGoalProgress, ytdFiltersForYear } from "@/lib/annualGoal";
 import { cn } from "@/lib/cn";
+import { CURRENCY_OPTIONS } from "@/lib/currency";
 import { useSummary } from "@/lib/hooks/useAnalytics";
 import type { AnnualGoal, RiskRules } from "@/lib/api/settings";
 import {
@@ -55,6 +59,18 @@ import {
   useSaveCoachSettings,
   useTestCoachSettings,
 } from "@/lib/hooks/useCoachSettings";
+import {
+  useEconomicCalendarAISettings,
+  useListEconomicCalendarAIModels,
+  useSaveEconomicCalendarAISettings,
+  useTestEconomicCalendarAISettings,
+} from "@/lib/hooks/useEconomicCalendarAISettings";
+import {
+  useAISignalSettings,
+  useListAISignalModels,
+  useSaveAISignalSettings,
+  useTestAISignalSettings,
+} from "@/lib/hooks/useAiSignalSettings";
 import type { Account, CashTransaction, Tag as TagType } from "@/lib/api/types";
 import { missingMistakePresets } from "@/lib/tagPresets";
 import {
@@ -63,6 +79,14 @@ import {
   useSaveOcrSettings,
   useTestOcrSettings,
 } from "@/lib/hooks/useOcrSettings";
+import {
+  usePsychologyQuestions,
+  useSavePsychologyQuestions,
+} from "@/lib/hooks/usePsychologyQuestions";
+import {
+  useDailyJournalReminderSettings,
+  useSaveDailyJournalReminderSettings,
+} from "@/lib/hooks/useEmailSettings";
 import { useTrades } from "@/lib/hooks/useTrades";
 import { formatCashDisplay, signedCashAmount } from "@/lib/cashAmount";
 import { parseAmountToNumber } from "@/lib/amountInput";
@@ -76,6 +100,7 @@ import {
   TIME_FORMAT_OPTIONS,
   TRADE_DATE_BASIS_OPTIONS,
   marketTimezoneSelectOptions,
+  resolveDisplayTimezone,
   timezoneSelectOptions,
   type MarketTimezonePref,
   type TimeFormatPref,
@@ -108,6 +133,7 @@ import {
   SettingsCard,
   SettingsCardNote,
   SettingsCardRow,
+  SettingsToggle,
   SettingsInsetForm,
   SettingsPanelBody,
   SettingsGroup,
@@ -550,13 +576,19 @@ export function AccountsTab({
               <accountForm.Field name="baseCurrency">
                 {(field) => (
                   <Field label="Base currency" htmlFor="acct-currency">
-                    <FormInput
+                    <NativeSelect
                       id="acct-currency"
                       value={field.state.value}
                       onBlur={field.handleBlur}
                       onChange={(e) => field.handleChange(e.target.value)}
-                      placeholder="USD"
-                    />
+                      wrapperClassName="w-full"
+                    >
+                      {CURRENCY_OPTIONS.map((currency) => (
+                        <NativeSelectOption key={currency.code} value={currency.code}>
+                          {currency.code} - {currency.name}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
                   </Field>
                 )}
               </accountForm.Field>
@@ -1024,6 +1056,7 @@ type RuleModalState = { open: false } | { open: true; mode: "set" | "edit"; key:
 const RISK_RULE_ICONS: Record<RiskRuleKey, LucideIcon> = {
   max_risk_per_trade: Crosshair,
   max_daily_loss: TrendingDown,
+  max_daily_drawdown: TrendingDown,
   max_open_risk: Layers,
   max_trades_per_day: Hash,
   max_consecutive_losses: Repeat,
@@ -1058,6 +1091,9 @@ export function RulesTab({
   usePrivacyMode();
   const toast = useToastManager();
   const locale = intlLocale();
+  const savedTimezone = useDisplayPrefs((s) => s.timezone);
+  const reminderSettings = useDailyJournalReminderSettings();
+  const saveReminderSettings = useSaveDailyJournalReminderSettings();
   const goalYear = annualGoal?.year ?? new Date().getFullYear();
   const ytdFilters = useMemo(() => ytdFiltersForYear({}, goalYear), [goalYear]);
   const ytdSummaryQ = useSummary(ytdFilters);
@@ -1071,12 +1107,32 @@ export function RulesTab({
   const [checklistDraft, setChecklistDraft] = useState(checklistContent);
   const [checklistEditorKey, setChecklistEditorKey] = useState(0);
   const [checklistModalOpen, setChecklistModalOpen] = useState(false);
+  const [reminderEnabled, setReminderEnabled] = useState(false);
+  const [reminderTime, setReminderTime] = useState("18:00");
+  const [reminderTimezone, setReminderTimezone] = useState<string>(
+    resolveDisplayTimezone(savedTimezone || "UTC"),
+  );
+  const [reminderPush, setReminderPush] = useState(true);
+  const [reminderEmailEnabled, setReminderEmailEnabled] = useState(false);
+  const [reminderEmail, setReminderEmail] = useState("");
+  const [reminderError, setReminderError] = useState<string | null>(null);
 
   useEffect(() => {
     if (checklistModalOpen) return;
     setChecklistDraft(checklistContent);
     setChecklistEditorKey((k) => k + 1);
   }, [checklistContent, checklistModalOpen]);
+
+  useEffect(() => {
+    const data = reminderSettings.data;
+    if (!data) return;
+    setReminderEnabled(data.enabled);
+    setReminderTime(data.reminder_time || "18:00");
+    setReminderTimezone(data.timezone || resolveDisplayTimezone(savedTimezone || "UTC"));
+    setReminderPush(data.push_enabled);
+    setReminderEmailEnabled(data.email_enabled);
+    setReminderEmail(data.email || "");
+  }, [reminderSettings.data, savedTimezone]);
 
   const goalProgress =
     annualGoal?.amount != null && annualGoal.amount > 0 && ytdSummaryQ.data != null
@@ -1168,6 +1224,25 @@ export function RulesTab({
         title: "Could not save checklist",
         description: err instanceof Error ? err.message : "Request failed",
       });
+    }
+  }
+
+  async function handleSaveReminder() {
+    setReminderError(null);
+    try {
+      await saveReminderSettings.mutateAsync({
+        enabled: reminderEnabled,
+        reminder_time: reminderTime,
+        timezone: reminderTimezone || "UTC",
+        push_enabled: reminderPush,
+        email_enabled: reminderEmailEnabled,
+        email: reminderEmail,
+      });
+      toast.add({ title: "Daily reminder saved" });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Request failed";
+      setReminderError(message);
+      toast.add({ title: "Could not save reminder", description: message });
     }
   }
 
@@ -1441,6 +1516,124 @@ export function RulesTab({
         )}
       </SettingsCard>
 
+      <SettingsCard
+        title="Daily Log Reminder"
+        description="Remind me to complete the daily trading log at a chosen local time."
+      >
+        {reminderSettings.isLoading ? (
+          <div className="px-5 py-3">
+            <ListSkeleton rows={3} />
+          </div>
+        ) : reminderSettings.isError ? (
+          <SettingsCardNote tone="destructive">
+            Failed to load daily journal reminder settings.
+          </SettingsCardNote>
+        ) : (
+          <>
+            <SettingsCardRow
+              icon={Bell}
+              active={reminderEnabled}
+              label="Reminder"
+              detail="Checks once per day after the time below and skips the reminder when today's daily log already exists."
+            >
+              <SettingsToggle
+                checked={reminderEnabled}
+                onCheckedChange={setReminderEnabled}
+                disabled={saveReminderSettings.isPending}
+                aria-label="Enable daily log reminder"
+              />
+            </SettingsCardRow>
+            <SettingsCardRow
+              icon={Clock3}
+              active={reminderEnabled}
+              label="Schedule"
+              detail="Time is evaluated in the selected timezone, not the server timezone."
+              className="items-start"
+            >
+              <div className="grid w-full min-w-[220px] grid-cols-1 gap-2 sm:w-[360px] sm:grid-cols-[120px_minmax(0,1fr)]">
+                <FormInput
+                  type="time"
+                  value={reminderTime}
+                  onChange={(event) => setReminderTime(event.target.value)}
+                  disabled={saveReminderSettings.isPending}
+                  aria-label="Daily log reminder time"
+                  className="h-10 text-[13px]"
+                />
+                <NativeSelect
+                  value={reminderTimezone}
+                  onChange={(event) => setReminderTimezone(event.target.value)}
+                  disabled={saveReminderSettings.isPending}
+                  aria-label="Daily log reminder timezone"
+                  className="w-full"
+                  wrapperClassName="w-full"
+                >
+                  {marketTimezoneSelectOptions().map((option) => (
+                    <NativeSelectOption key={option.value} value={option.value}>
+                      {option.label}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              </div>
+            </SettingsCardRow>
+            <SettingsCardRow
+              icon={Repeat}
+              active={reminderPush || reminderEmailEnabled}
+              label="Delivery"
+              detail="In-app creates a notification in TraderMemo. Email uses the SMTP settings from Settings → Email."
+              className="items-start"
+            >
+              <div className="flex w-full min-w-[220px] flex-col gap-2 sm:w-[360px]">
+                <label className="flex items-center justify-between gap-3 rounded-lg bg-muted px-3 py-2 text-[13px] text-foreground">
+                  <span>In-app notification</span>
+                  <SettingsToggle
+                    checked={reminderPush}
+                    onCheckedChange={setReminderPush}
+                    disabled={saveReminderSettings.isPending}
+                    aria-label="Enable in-app daily log reminder"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-3 rounded-lg bg-muted px-3 py-2 text-[13px] text-foreground">
+                  <span>Email</span>
+                  <SettingsToggle
+                    checked={reminderEmailEnabled}
+                    onCheckedChange={setReminderEmailEnabled}
+                    disabled={saveReminderSettings.isPending}
+                    aria-label="Enable email daily log reminder"
+                  />
+                </label>
+                <FormInput
+                  type="email"
+                  inputMode="email"
+                  value={reminderEmail}
+                  onChange={(event) => setReminderEmail(event.target.value)}
+                  disabled={!reminderEmailEnabled || saveReminderSettings.isPending}
+                  placeholder="name@example.com"
+                  aria-label="Daily log reminder email address"
+                  className="h-10 text-[13px]"
+                />
+              </div>
+            </SettingsCardRow>
+            {reminderError ? (
+              <SettingsCardNote tone="destructive">{reminderError}</SettingsCardNote>
+            ) : (
+              <SettingsCardNote>
+                Email reminders require SMTP to be enabled. The job does not send duplicates for a
+                date that was already reminded or logged.
+              </SettingsCardNote>
+            )}
+            <div className="flex justify-end px-5 pt-2">
+              <Button
+                type="button"
+                onClick={() => void handleSaveReminder()}
+                disabled={saveReminderSettings.isPending}
+              >
+                {saveReminderSettings.isPending ? "Saving..." : "Save reminder"}
+              </Button>
+            </div>
+          </>
+        )}
+      </SettingsCard>
+
       <Modal
         open={checklistModalOpen}
         onOpenChange={(open) => {
@@ -1640,10 +1833,20 @@ export function JournalTab({
   onDeleteTag,
 }: JournalTabProps) {
   const toast = useToastManager();
+  const psychology = usePsychologyQuestions();
+  const savePsychology = useSavePsychologyQuestions();
   const [showTagForm, setShowTagForm] = useState(false);
   const [tagFormError, setTagFormError] = useState<string | null>(null);
   const [addingPresets, setAddingPresets] = useState(false);
+  const [questionDrafts, setQuestionDrafts] = useState<string[]>([]);
+  const [questionError, setQuestionError] = useState<string | null>(null);
   const suggestedMistakes = missingMistakePresets(tags);
+
+  useEffect(() => {
+    if (psychology.data) {
+      setQuestionDrafts(psychology.data.questions.length > 0 ? psychology.data.questions : [""]);
+    }
+  }, [psychology.data]);
 
   /** Sequential, not parallel — the API rejects duplicate names and we want per-name failures. */
   async function addMistakePresets(names: string[]) {
@@ -1717,8 +1920,103 @@ export function JournalTab({
     }
   }
 
+  function updateQuestion(index: number, value: string) {
+    setQuestionError(null);
+    setQuestionDrafts((items) => items.map((item, i) => (i === index ? value : item)));
+  }
+
+  function addQuestion() {
+    setQuestionError(null);
+    setQuestionDrafts((items) => [...items, ""]);
+  }
+
+  function deleteQuestion(index: number) {
+    setQuestionError(null);
+    setQuestionDrafts((items) => {
+      const next = items.filter((_, i) => i !== index);
+      return next.length > 0 ? next : [""];
+    });
+  }
+
+  async function saveQuestions() {
+    const questions = questionDrafts.map((q) => q.trim()).filter(Boolean);
+    setQuestionError(null);
+    try {
+      await savePsychology.mutateAsync({ questions });
+      toast.add({ title: "Psychology questions saved" });
+      setQuestionDrafts(questions.length > 0 ? questions : [""]);
+    } catch (err) {
+      setQuestionError(err instanceof Error ? err.message : "Failed to save questions.");
+    }
+  }
+
   return (
     <>
+      <SettingsSection
+        title="Psychology questions"
+        description="Add the reflection prompts you want to answer before or after a trade."
+        action={
+          <BtnGhost onClick={addQuestion}>
+            <Plus size={13} strokeWidth={1.5} />
+            Add question
+          </BtnGhost>
+        }
+      >
+        {psychology.isPending && !psychology.data ? (
+          <SettingsPanelBody>
+            <ListSkeleton rows={3} />
+          </SettingsPanelBody>
+        ) : psychology.isError ? (
+          <SettingsPanelBody>
+            <p className="text-[12px] text-destructive">Failed to load psychology questions.</p>
+          </SettingsPanelBody>
+        ) : (
+          <SettingsPanelBody>
+            <div className="flex flex-col gap-3">
+              {questionDrafts.length === 0 ? (
+                <EmptyState
+                  title="No questions yet"
+                  hint="Add simple text prompts for your trading psychology review."
+                  icon={<Brain size={28} strokeWidth={1.5} />}
+                />
+              ) : (
+                questionDrafts.map((question, index) => (
+                  <div key={index} className="flex items-start gap-2">
+                    <FormInput
+                      value={question}
+                      onChange={(e) => updateQuestion(index, e.target.value)}
+                      placeholder="e.g. Am I trading my plan or reacting emotionally?"
+                      aria-label={`Psychology question ${index + 1}`}
+                      className="min-w-0 flex-1"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => deleteQuestion(index)}
+                      aria-label={`Delete psychology question ${index + 1}`}
+                      className="shrink-0 text-muted-foreground hover:text-destructive"
+                    >
+                      <X size={14} strokeWidth={1.75} aria-hidden />
+                    </Button>
+                  </div>
+                ))
+              )}
+              <FormError message={questionError} />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="m-0 text-[12px] text-muted-foreground">
+                  These prompts will be reused by the guided trade workflow.
+                </p>
+                <BtnPrimary onClick={() => void saveQuestions()} loading={savePsychology.isPending}>
+                  <Check size={12} strokeWidth={1.5} />
+                  {savePsychology.isPending ? "Saving…" : "Save questions"}
+                </BtnPrimary>
+              </div>
+            </div>
+          </SettingsPanelBody>
+        )}
+      </SettingsSection>
+
       <SettingsSection
         title="Tags"
         description="Annotate trades with mistakes, habits, and custom labels."
@@ -1970,6 +2268,52 @@ function llmApiLabels(locale: string, prefix: "vision" | "coach"): LlmApiSetting
   };
 }
 
+function economicCalendarAILabels(): LlmApiSettingsLabels {
+  return {
+    enabled: "Economic Calendar AI",
+    enabledDetail: "Use a separate AI prompt and model for economic event impact analysis.",
+    off: "Off",
+    on: "On",
+    baseUrl: "Base URL",
+    baseUrlDetail: "OpenAI-compatible API root URL.",
+    model: "Model",
+    modelDetail: "Model ID used for calendar event analysis.",
+    fetchModels: "Fetch models",
+    fetchingModels: "Fetching models...",
+    apiKey: "API key",
+    apiKeyHint: "Stored securely on the API server; leave blank to keep the existing key.",
+    apiKeyDetail: "Never sent back to the browser after saving.",
+    customPrompt: "System prompt",
+    customPromptHint: "Leave blank to use the built-in economic calendar analysis prompt.",
+    save: "Save",
+    test: "Test",
+    testing: "Testing...",
+  };
+}
+
+function aiSignalLabels(): LlmApiSettingsLabels {
+  return {
+    enabled: "AI Signals",
+    enabledDetail: "Generate structured pre-trade ideas using a separate prompt and model.",
+    off: "Off",
+    on: "On",
+    baseUrl: "Base URL",
+    baseUrlDetail: "OpenAI-compatible API root URL.",
+    model: "Model",
+    modelDetail: "Model ID used for signal generation.",
+    fetchModels: "Fetch models",
+    fetchingModels: "Fetching models...",
+    apiKey: "API key",
+    apiKeyHint: "Stored securely on the API server; leave blank to keep the existing key.",
+    apiKeyDetail: "Never sent back to the browser after saving.",
+    customPrompt: "System prompt",
+    customPromptHint: "Leave blank to use the built-in AI Signals prompt.",
+    save: "Save",
+    test: "Test",
+    testing: "Testing...",
+  };
+}
+
 function VisionScanSection() {
   const { locale } = useLocale();
   const { data, isPending, isError } = useOcrSettings();
@@ -2038,11 +2382,81 @@ function CoachSection() {
   );
 }
 
+function EconomicCalendarAISection() {
+  const { data, isPending, isError } = useEconomicCalendarAISettings();
+  const save = useSaveEconomicCalendarAISettings();
+  const test = useTestEconomicCalendarAISettings();
+  const listModels = useListEconomicCalendarAIModels();
+
+  return (
+    <SettingsSection
+      title="Economic Calendar AI"
+      footer="This uses its own prompt so event analysis can be controlled separately from the trade coach."
+    >
+      {isPending && !data ? (
+        <SettingsPanelBody>
+          <FormSkeleton fields={3} />
+        </SettingsPanelBody>
+      ) : isError || !data ? (
+        <SettingsPanelBody>
+          <p className="text-[12px] text-destructive">
+            Failed to load economic calendar AI settings.
+          </p>
+        </SettingsPanelBody>
+      ) : (
+        <LlmApiSettingsForm
+          settings={data}
+          labels={economicCalendarAILabels()}
+          saveErrorMessage="Could not save economic calendar AI settings."
+          onSave={(body) => save.mutateAsync(body)}
+          onTest={(body) => test.mutateAsync(body)}
+          onListModels={(body) => listModels.mutateAsync(body)}
+        />
+      )}
+    </SettingsSection>
+  );
+}
+
+function AISignalsSection() {
+  const { data, isPending, isError } = useAISignalSettings();
+  const save = useSaveAISignalSettings();
+  const test = useTestAISignalSettings();
+  const listModels = useListAISignalModels();
+
+  return (
+    <SettingsSection
+      title="AI Signals"
+      footer="Signals are saved as reviewable trade ideas. They do not place trades and should not be treated as certainty."
+    >
+      {isPending && !data ? (
+        <SettingsPanelBody>
+          <FormSkeleton fields={3} />
+        </SettingsPanelBody>
+      ) : isError || !data ? (
+        <SettingsPanelBody>
+          <p className="text-[12px] text-destructive">Failed to load AI Signals settings.</p>
+        </SettingsPanelBody>
+      ) : (
+        <LlmApiSettingsForm
+          settings={data}
+          labels={aiSignalLabels()}
+          saveErrorMessage="Could not save AI Signals settings."
+          onSave={(body) => save.mutateAsync(body)}
+          onTest={(body) => test.mutateAsync(body)}
+          onListModels={(body) => listModels.mutateAsync(body)}
+        />
+      )}
+    </SettingsSection>
+  );
+}
+
 export function AiTab() {
   return (
     <>
       <VisionScanSection />
       <CoachSection />
+      <EconomicCalendarAISection />
+      <AISignalsSection />
     </>
   );
 }

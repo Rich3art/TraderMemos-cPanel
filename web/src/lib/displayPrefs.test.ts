@@ -29,6 +29,15 @@ describe("accountBaseCurrency", () => {
   it("falls back when no account is selected", () => {
     expect(accountBaseCurrency(accounts, undefined)).toBe("USD");
   });
+
+  it("uses the shared account currency for an all-accounts scope", () => {
+    expect(
+      accountBaseCurrency([
+        { id: "a1", base_currency: "ZAR" },
+        { id: "a2", base_currency: "ZAR" },
+      ]),
+    ).toBe("ZAR");
+  });
 });
 
 describe("display currency override", () => {
@@ -50,6 +59,16 @@ describe("display currency override", () => {
   it("uses explicit display currency when set", () => {
     useDisplayPrefs.getState().setDisplayCurrency("TWD");
     expect(resolveDisplayCurrency("HKD")).toBe("TWD");
+  });
+
+  it("accepts expanded display currencies", () => {
+    useDisplayPrefs.getState().setDisplayCurrency("zar");
+    expect(resolveDisplayCurrency("USD")).toBe("ZAR");
+  });
+
+  it("rejects unsupported display currency codes", () => {
+    useDisplayPrefs.getState().setDisplayCurrency("NOPE");
+    expect(resolveDisplayCurrency("USD")).toBe("USD");
   });
 
   it("can clear back to account base", () => {

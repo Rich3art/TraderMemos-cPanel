@@ -1,8 +1,9 @@
 import { useNavigate } from "@tanstack/react-router";
 import { ExternalLink, Trash2, X, Zap } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { TradeChartSection } from "./charts/TradeChartSection";
 import { RiskRewardPanel } from "./RiskRewardPanel";
+import { TradeJournalCard } from "./TradeJournalCard";
 import {
   Drawer,
   DrawerBody,
@@ -29,6 +30,9 @@ import { intlLocale } from "@/lib/locale";
 import { useDeleteTrade, useTradeDetail } from "@/lib/hooks/useTradeDetail";
 import { computeRiskReward } from "@/lib/riskReward";
 import { useDisplayTimePrefs, usePrivacyMode } from "@/lib/displayPrefs";
+import { convertTradeDetailMoney, tradeCurrencies } from "@/lib/currencyConversion";
+import { useCurrencyConverter } from "@/lib/hooks/useCurrencyConverter";
+import { useMoneyFx } from "@/lib/hooks/useMoneyFx";
 
 export interface TradeDetailSheetProps {
   tradeId: string | null;
@@ -47,7 +51,17 @@ export function TradeDetailSheet({ tradeId, onClose }: TradeDetailSheetProps) {
   const [typedConfirm, setTypedConfirm] = useState("");
   const confirmInputId = useId();
 
-  const trade = detailQ.data;
+  const rawTrade = detailQ.data;
+  const { currency: displayCurrency } = useMoneyFx(rawTrade?.pnl_currency ?? "USD");
+  const moneyFx = useCurrencyConverter(
+    displayCurrency,
+    rawTrade ? tradeCurrencies([rawTrade]) : [],
+  );
+  const trade = useMemo(
+    () =>
+      rawTrade ? convertTradeDetailMoney(rawTrade, displayCurrency, moneyFx.convert) : undefined,
+    [displayCurrency, moneyFx.convert, rawTrade],
+  );
   // "OPT · 115 CALL · 2026-07-22 · LONG" as separate parts — the market chip
   // already joins its own pieces with the same dot, so split it back apart and
   // let the header re-join them with wrap points between each.
@@ -263,6 +277,13 @@ function TradeDetailSheetBody({
   usePrivacyMode();
   useDisplayTimePrefs();
   const currency = trade.pnl_currency;
+  const price = (value: number | null) =>
+    value == null
+      ? "—"
+      : value.toLocaleString(intlLocale(), {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 8,
+        });
   const pnl = trade.net_pnl;
   const status = tradeStatus(trade);
   const hold = computeRiskReward(trade).holdLabel;
@@ -325,14 +346,12 @@ function TradeDetailSheetBody({
           <div className="grid grid-cols-2 gap-px">
             <BentoStat
               label="Entry"
-              value={fmtMoney(trade.avg_entry_price, currency, intlLocale())}
+              value={price(trade.avg_entry_price)}
             />
             <BentoStat
               label="Exit"
               value={
-                trade.avg_exit_price != null
-                  ? fmtMoney(trade.avg_exit_price, currency, intlLocale())
-                  : "—"
+                price(trade.avg_exit_price)
               }
             />
           </div>
@@ -367,6 +386,8 @@ function TradeDetailSheetBody({
 
       <RiskRewardPanel trade={trade} className="p-0" hideWhenEmpty />
 
+      <TradeJournalCard trade={trade} onEdit={onOpenFullPage} />
+
       <div className="-mx-4">
         <TradeChartSection trade={trade} />
       </div>
@@ -395,7 +416,7 @@ function TradeDetailSheetBody({
                     {f.side === "buy" ? "B" : "S"}
                   </span>
                   <span className="text-foreground">
-                    {f.quantity} @ {fmtMoney(f.price, currency, intlLocale())}
+                    {f.quantity} @ {price(f.price)}
                   </span>
                   {f.fees + f.commission > 0 && (
                     <span className="text-muted-foreground">
@@ -410,22 +431,7 @@ function TradeDetailSheetBody({
         )}
       </section>
 
-      {trade.notes.trim() !== "" && (
-        <section>
-          <p className={sectionLabelClass}>Notes</p>
-          <p className="m-0 line-clamp-3 text-sm whitespace-pre-wrap text-muted-foreground">
-            {trade.notes}
-          </p>
-          <Button
-            type="button"
-            variant="link"
-            onClick={onOpenFullPage}
-            className="mt-1.5 h-auto text-xs"
-          >
-            Read more
-          </Button>
-        </section>
-      )}
     </div>
   );
 }
+

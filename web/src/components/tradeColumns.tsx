@@ -1,5 +1,6 @@
 import type { ColumnDef, ColumnPinningState } from "@/lib/table";
 import type { Trade } from "@/lib/api/types";
+import type { ConvertMoney } from "@/lib/currencyConversion";
 import { usePrivacyMode } from "@/lib/displayPrefs";
 import { fmtDateTime, fmtDuration, fmtMoney, fmtSignedMoney, fmtTradeDay } from "@/lib/format";
 import { intlLocale } from "@/lib/locale";
@@ -13,16 +14,24 @@ export type { TradeRowActions };
 
 const MARKET_LABELS: Record<string, string> = {
   stock: "STK",
+  etf: "ETF",
+  commodity: "COM",
+  cfd: "CFD",
   option: "OPT",
   crypto: "CRY",
+  future: "FUT",
   futures: "FUT",
   forex: "FX",
 };
 
 const MARKET_TITLES: Record<string, string> = {
   stock: "Stock",
+  etf: "ETF",
+  commodity: "Commodities",
+  cfd: "CFD",
   option: "Option",
   crypto: "Crypto",
+  future: "Futures",
   futures: "Futures",
   forex: "Forex",
 };
@@ -38,6 +47,10 @@ export function tradeNotionalMultiplier(instrumentType: string): number {
 
 export function tradeNotional(qty: number, price: number, instrumentType: string): number {
   return qty * price * tradeNotionalMultiplier(instrumentType);
+}
+
+export function usesPriceTotal(instrumentType: string): boolean {
+  return instrumentType === "forex" || instrumentType === "crypto" || instrumentType === "cfd";
 }
 
 export function tradeStatus(t: Trade): {
@@ -67,15 +80,31 @@ function muted(v: string, title?: string) {
 function MoneyCell({
   value,
   currency,
-  fxRate = 1,
+  sourceCurrency,
+  convert,
 }: {
   value: number | null;
   currency: string;
-  fxRate?: number;
+  sourceCurrency?: string;
+  convert?: ConvertMoney;
 }) {
   usePrivacyMode();
   if (value == null) return muted("-");
-  const text = fmtMoney(value * fxRate, currency, intlLocale());
+  const amount = convert ? convert(value, sourceCurrency) : value;
+  const text = fmtMoney(amount, currency, intlLocale());
+  return (
+    <span className="tabular-nums" title={text}>
+      {text}
+    </span>
+  );
+}
+
+function PriceCell({ value }: { value: number | null }) {
+  if (value == null) return muted("-");
+  const text = value.toLocaleString(intlLocale(), {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 8,
+  });
   return (
     <span className="tabular-nums" title={text}>
       {text}
@@ -86,14 +115,16 @@ function MoneyCell({
 function SignedMoneyCell({
   value,
   currency,
-  fxRate = 1,
+  sourceCurrency,
+  convert,
 }: {
   value: number;
   currency: string;
-  fxRate?: number;
+  sourceCurrency?: string;
+  convert?: ConvertMoney;
 }) {
   usePrivacyMode();
-  const text = fmtSignedMoney(value * fxRate, currency, intlLocale());
+  const text = fmtSignedMoney(convert ? convert(value, sourceCurrency) : value, currency, intlLocale());
   return (
     <span className={`tabular-nums font-semibold ${pnlColor(value)}`} title={text}>
       {text}
@@ -104,8 +135,10 @@ function SignedMoneyCell({
 export function tradeColumns(
   currency: string,
   actions: TradeRowActions,
-  fxRate = 1,
+  fxRateOrConvert: number | ConvertMoney = 1,
 ): ColumnDef<Trade>[] {
+  const convert: ConvertMoney =
+    typeof fxRateOrConvert === "function" ? fxRateOrConvert : (value) => value * fxRateOrConvert;
   return [
     {
       accessorKey: "symbol",
@@ -182,33 +215,36 @@ export function tradeColumns(
       accessorKey: "avg_entry_price",
       header: "Entry",
       meta: { align: "right", label: "Entry", headerTitle: "Average entry price", minWidth: 80 },
-      cell: (i) => <MoneyCell value={i.getValue<number>()} currency={currency} fxRate={fxRate} />,
+      cell: (i) => <PriceCell value={i.getValue<number>()} />,
     },
     {
       accessorKey: "avg_exit_price",
       header: "Exit",
       meta: { align: "right", label: "Exit", headerTitle: "Average exit price", minWidth: 80 },
-      cell: (i) => (
-        <MoneyCell value={i.getValue<number | null>()} currency={currency} fxRate={fxRate} />
-      ),
+      cell: (i) => <PriceCell value={i.getValue<number | null>()} />,
     },
     {
       id: "ent_tot",
-      accessorFn: (row) => tradeNotional(row.qty_opened, row.avg_entry_price, row.instrument_type),
+      accessorFn: (row) =>
+        usesPriceTotal(row.instrument_type)
+          ? row.avg_entry_price
+          : tradeNotional(row.qty_opened, row.avg_entry_price, row.instrument_type),
       header: "Entry total",
       meta: {
         align: "right",
         label: "Entry total",
-        headerTitle: "Entry total — quantity × average entry × multiplier",
+        headerTitle: "Entry total — price for FX/CFD/crypto; otherwise quantity × average entry × multiplier",
         minWidth: 96,
       },
       cell: (i) => {
         const t = i.row.original;
+        if (usesPriceTotal(t.instrument_type)) return <PriceCell value={t.avg_entry_price} />;
         return (
           <MoneyCell
             value={tradeNotional(t.qty_opened, t.avg_entry_price, t.instrument_type)}
             currency={currency}
-            fxRate={fxRate}
+            sourceCurrency={t.pnl_currency}
+            convert={convert}
           />
         );
       },
@@ -218,12 +254,14 @@ export function tradeColumns(
       accessorFn: (row) =>
         row.avg_exit_price == null
           ? null
-          : tradeNotional(row.qty_opened, row.avg_exit_price, row.instrument_type),
+          : usesPriceTotal(row.instrument_type)
+            ? row.avg_exit_price
+            : tradeNotional(row.qty_opened, row.avg_exit_price, row.instrument_type),
       header: "Exit total",
       meta: {
         align: "right",
         label: "Exit total",
-        headerTitle: "Exit total — quantity × average exit × multiplier",
+        headerTitle: "Exit total — price for FX/CFD/crypto; otherwise quantity × average exit × multiplier",
         minWidth: 96,
       },
       sortFn: (a, b, id) => {
@@ -238,11 +276,14 @@ export function tradeColumns(
         const t = i.row.original;
         return t.avg_exit_price == null ? (
           muted("-")
+        ) : usesPriceTotal(t.instrument_type) ? (
+          <PriceCell value={t.avg_exit_price} />
         ) : (
           <MoneyCell
             value={tradeNotional(t.qty_opened, t.avg_exit_price, t.instrument_type)}
             currency={currency}
-            fxRate={fxRate}
+            sourceCurrency={t.pnl_currency}
+            convert={convert}
           />
         );
       },
@@ -298,7 +339,14 @@ export function tradeColumns(
         headerTitle: "Total fees and commissions",
         minWidth: 72,
       },
-      cell: (i) => <MoneyCell value={i.getValue<number>()} currency={currency} fxRate={fxRate} />,
+      cell: (i) => (
+        <MoneyCell
+          value={i.getValue<number>()}
+          currency={currency}
+          sourceCurrency={i.row.original.pnl_currency}
+          convert={convert}
+        />
+      ),
     },
     {
       accessorKey: "net_pnl",
@@ -307,7 +355,14 @@ export function tradeColumns(
       cell: (i) => {
         const v = i.getValue<number | null>();
         if (v == null) return muted("-");
-        return <SignedMoneyCell value={v} currency={currency} fxRate={fxRate} />;
+        return (
+          <SignedMoneyCell
+            value={v}
+            currency={currency}
+            sourceCurrency={i.row.original.pnl_currency}
+            convert={convert}
+          />
+        );
       },
     },
     {
@@ -316,7 +371,7 @@ export function tradeColumns(
       meta: {
         align: "right",
         label: "P&L %",
-        headerTitle: "Net P&L as a percentage of entry total",
+        headerTitle: "Directional price change from entry to exit",
         minWidth: 88,
       },
       cell: (i) => {

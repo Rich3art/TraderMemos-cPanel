@@ -1,11 +1,14 @@
 import { create } from "zustand";
-import type { TradeDetail } from "./api/types";
+import type { JournalNoteType, SetupAttachment, TradeDetail } from "./api/types";
 
-export type ModalKind = "new-trade" | "new-setup" | "new-note";
+export type ModalKind = "new-trade" | "new-setup" | "new-note" | "new-guide" | "new-creator";
+export type SetupDirection = "long" | "short" | "unknown";
 
 /** Prefill payload when converting a setup → New Trade. */
 export interface TradeDraft {
   setupId?: string;
+  ideaId?: string;
+  signalId?: string;
   symbol?: string;
   side?: "long" | "short";
   target?: string;
@@ -19,16 +22,17 @@ export interface SetupDraft {
   name: string;
   thesis: string;
   symbol: string;
-  direction: "long" | "short";
+  direction: SetupDirection;
   target: string;
   stop: string;
   checklistText: string;
+  attachments?: SetupAttachment[];
 }
 
 /** Prefill payload when editing a journal note. */
 export interface NoteDraft {
   id: string;
-  type: "note" | "daily_log";
+  type: JournalNoteType;
   occurredAt: string;
   title: string;
   body: string;

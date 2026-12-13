@@ -22,6 +22,8 @@ export interface ComplianceDay {
   risk_violations: number;
   unknown_risk: number;
   daily_loss_breach: boolean;
+  daily_drawdown: number;
+  drawdown_breach: boolean;
   trade_limit_breach: boolean;
   loss_streak_breach: boolean;
   compliant: boolean;
@@ -37,8 +39,11 @@ export interface ComplianceReport {
   risk_violations: number;
   unknown_risk: number;
   daily_loss_breaches: number;
+  drawdown_breaches: number;
   trade_limit_breaches: number;
   loss_streak_breaches: number;
+  max_daily_drawdown: number;
+  max_drawdown: number;
 }
 
 /** One trade flagged by a behavioral detector, with the evidence. */
@@ -177,6 +182,18 @@ export interface Setup {
   target_price: number | null;
   stop_price: number | null;
   checklist: string[];
+  attachments?: SetupAttachment[];
+}
+
+export interface SetupAttachment {
+  id: string;
+  user_id: string;
+  setup_id: string;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
+  storage_key: string;
+  created_at: string;
 }
 
 export interface Execution {
@@ -355,7 +372,18 @@ export interface MonteCarloResult {
 // BreakGroup matches analytics.BreakGroup from analytics/breakdown.go
 export interface BreakGroup {
   key: string;
+  id?: string;
+  setup_id?: string;
   summary: Summary;
+  max_drawdown?: number;
+  r_summary?: RSummary;
+  total_r?: number;
+  avg_risk_reward?: number;
+  performance_score?: number;
+  sample_label?: string;
+  best_trade?: { id: string; symbol: string; net_pnl: number; r_multiple?: number; closed_at: string };
+  worst_trade?: { id: string; symbol: string; net_pnl: number; r_multiple?: number; closed_at: string };
+  trade_ids?: string[];
 }
 
 export interface CashTransaction {
@@ -372,7 +400,7 @@ export interface CashTransaction {
   created_at: string;
 }
 
-export type JournalNoteType = "note" | "daily_log";
+export type JournalNoteType = "note" | "daily_log" | "session_plan";
 
 export interface JournalNoteSymbol {
   symbol: string;
@@ -390,6 +418,31 @@ export interface JournalNote {
   updated_at: string;
 }
 
+export interface Feedback {
+  id: string;
+  body: string;
+  page: string;
+  status: "open" | "reviewing" | "closed" | string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GetFundedListing {
+  id: string;
+  firm_name: string;
+  heading: string;
+  description: string;
+  content: string;
+  image_url: string;
+  affiliate_url: string;
+  cta_label: string;
+  promo_code: string;
+  display_order: number;
+  published: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface ImportBatch {
   id: string;
   user_id: string;
@@ -400,6 +453,35 @@ export interface ImportBatch {
   row_count: number;
   status: string;
   created_at: string;
+}
+
+export interface ContentLink {
+  label: string;
+  url: string;
+}
+
+export interface ContentPage {
+  slug: string;
+  title: string;
+  summary: string;
+  body: string;
+  image_url: string;
+  links: ContentLink[];
+  updated_at: string;
+}
+
+export interface ResourcePost {
+  id: string;
+  slug: string;
+  title: string;
+  excerpt: string;
+  body: string;
+  image_url: string;
+  tags: string;
+  display_order: number;
+  published: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface RowError {

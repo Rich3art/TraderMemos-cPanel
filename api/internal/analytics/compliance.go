@@ -17,6 +17,8 @@ type ComplianceTrade struct {
 type ComplianceRules struct {
 	MaxRiskPerTrade float64
 	MaxDailyLoss    float64 // positive magnitude
+	// Positive peak-to-trough realized P&L drawdown allowed inside one day.
+	MaxDailyDrawdown float64
 	MaxTradesPerDay int
 	// Stop after this many losing closes in a row within a day.
 	MaxConsecutiveLosses int
@@ -24,7 +26,7 @@ type ComplianceRules struct {
 
 func (r ComplianceRules) configured() bool {
 	return r.MaxRiskPerTrade > 0 || r.MaxDailyLoss > 0 || r.MaxTradesPerDay > 0 ||
-		r.MaxConsecutiveLosses > 0
+		r.MaxDailyDrawdown > 0 || r.MaxConsecutiveLosses > 0
 }
 
 // ComplianceDay scores one calendar day against the rules.
@@ -35,6 +37,8 @@ type ComplianceDay struct {
 	RiskViolations   int     `json:"risk_violations"`
 	UnknownRisk      int     `json:"unknown_risk"`
 	DailyLossBreach  bool    `json:"daily_loss_breach"`
+	DailyDrawdown    float64 `json:"daily_drawdown"`
+	DrawdownBreach   bool    `json:"drawdown_breach"`
 	TradeLimitBreach bool    `json:"trade_limit_breach"`
 	LossStreakBreach bool    `json:"loss_streak_breach"`
 	Compliant        bool    `json:"compliant"`
@@ -51,22 +55,25 @@ type ComplianceReport struct {
 	RiskViolations     int             `json:"risk_violations"`
 	UnknownRisk        int             `json:"unknown_risk"`
 	DailyLossBreaches  int             `json:"daily_loss_breaches"`
+	DrawdownBreaches   int             `json:"drawdown_breaches"`
 	TradeLimitBreaches int             `json:"trade_limit_breaches"`
 	LossStreakBreaches int             `json:"loss_streak_breaches"`
+	MaxDailyDrawdown   float64         `json:"max_daily_drawdown"`
+	MaxDrawdown        float64         `json:"max_drawdown"`
 }
 
 // Compliance scores closed trades against the rules, day by day in loc.
 //
 // A day breaches the daily-loss rule when its *running* realized P&L (trades
-// ordered by close time) dips below −MaxDailyLoss at any point — finishing
-// green after blowing through the limit still counts as a breach. A trade
-// violates the risk rule when its recorded initial risk exceeds
-// MaxRiskPerTrade; trades with no recorded risk are reported separately
-// rather than silently passed or failed. A day breaches the trade-count rule
-// when more than MaxTradesPerDay trades close in it, and the loss-streak rule
-// when a trade closes after the day already held MaxConsecutiveLosses losing
-// closes in a row — the rule is "stop trading", so the breach is the trade
-// taken past the stop, whatever that trade's own result.
+// ordered by close time) dips below -MaxDailyLoss at any point. Daily drawdown
+// is scored separately as the day's worst peak-to-trough drop from realized
+// P&L highs. Finishing green after breaking either intraday limit still counts
+// as a breach. A trade violates the risk rule when its recorded initial risk
+// exceeds MaxRiskPerTrade; trades with no recorded risk are reported
+// separately rather than silently passed or failed. A day breaches the
+// trade-count rule when more than MaxTradesPerDay trades close in it, and the
+// loss-streak rule when a trade closes after the day already held
+// MaxConsecutiveLosses losing closes in a row.
 func Compliance(trades []ComplianceTrade, rules ComplianceRules, loc *time.Location) ComplianceReport {
 	rep := ComplianceReport{RulesConfigured: rules.configured(), Days: []ComplianceDay{}}
 	if !rep.RulesConfigured || len(trades) == 0 {
@@ -82,8 +89,11 @@ func Compliance(trades []ComplianceTrade, rules ComplianceRules, loc *time.Locat
 
 	byDay := make(map[string]*ComplianceDay)
 	running := make(map[string]float64)
+	dayPeak := make(map[string]float64)
 	// Consecutive losing closes so far in each day.
 	streak := make(map[string]int)
+	totalRunning := 0.0
+	totalPeak := 0.0
 	var order []string
 	for _, t := range sorted {
 		key := t.ClosedAt.In(loc).Format("2006-01-02")
@@ -95,6 +105,13 @@ func Compliance(trades []ComplianceTrade, rules ComplianceRules, loc *time.Locat
 		}
 		d.Trades++
 		d.NetPnl += t.NetPnl
+		totalRunning += t.NetPnl
+		if totalRunning > totalPeak {
+			totalPeak = totalRunning
+		}
+		if drawdown := totalPeak - totalRunning; drawdown > rep.MaxDrawdown {
+			rep.MaxDrawdown = drawdown
+		}
 		if rules.MaxTradesPerDay > 0 && d.Trades > rules.MaxTradesPerDay {
 			d.TradeLimitBreach = true
 		}
@@ -123,18 +140,38 @@ func Compliance(trades []ComplianceTrade, rules ComplianceRules, loc *time.Locat
 			if running[key] < -rules.MaxDailyLoss {
 				d.DailyLossBreach = true
 			}
+		} else if rules.MaxDailyDrawdown > 0 {
+			running[key] += t.NetPnl
+		}
+		if rules.MaxDailyDrawdown > 0 {
+			if running[key] > dayPeak[key] {
+				dayPeak[key] = running[key]
+			}
+			drawdown := dayPeak[key] - running[key]
+			if drawdown > d.DailyDrawdown {
+				d.DailyDrawdown = drawdown
+			}
+			if drawdown > rules.MaxDailyDrawdown {
+				d.DrawdownBreach = true
+			}
 		}
 	}
 
 	for _, key := range order {
 		d := byDay[key]
-		d.Compliant = d.RiskViolations == 0 && !d.DailyLossBreach && !d.TradeLimitBreach &&
+		d.Compliant = d.RiskViolations == 0 && !d.DailyLossBreach && !d.DrawdownBreach && !d.TradeLimitBreach &&
 			!d.LossStreakBreach
 		rep.Days = append(rep.Days, *d)
 		rep.RiskViolations += d.RiskViolations
 		rep.UnknownRisk += d.UnknownRisk
 		if d.DailyLossBreach {
 			rep.DailyLossBreaches++
+		}
+		if d.DrawdownBreach {
+			rep.DrawdownBreaches++
+		}
+		if d.DailyDrawdown > rep.MaxDailyDrawdown {
+			rep.MaxDailyDrawdown = d.DailyDrawdown
 		}
 		if d.TradeLimitBreach {
 			rep.TradeLimitBreaches++

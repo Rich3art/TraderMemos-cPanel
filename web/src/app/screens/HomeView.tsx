@@ -33,9 +33,15 @@ import { TradeListItem } from "@/components/TradeListItem";
 import type { Account, BreakGroup, EquityPoint, Summary, Trade } from "@/lib/api/types";
 import type { DayRecord } from "@/lib/calendar";
 import { uniqueDayTicks } from "@/lib/chartTicks";
+import {
+  convertTradeMoney,
+  summarizeTradesForDisplay,
+  tradeCurrencies,
+} from "@/lib/currencyConversion";
 import { accountBaseCurrency, useDisplayTimePrefs, usePrivacyMode } from "@/lib/displayPrefs";
 import { soleAccountId } from "@/lib/filters";
 import { COMPACT_VIEWPORT, useMediaQuery } from "@/lib/hooks/use-mobile";
+import { useCurrencyConverter } from "@/lib/hooks/useCurrencyConverter";
 import { useMoneyFx } from "@/lib/hooks/useMoneyFx";
 import { fmtDayShort, fmtMoney, fmtMoneyCompact } from "@/lib/format";
 import { intlLocale } from "@/lib/locale";
@@ -242,8 +248,18 @@ export function HomeView({
   onClearGoal,
 }: HomeViewProps) {
   const baseCurrency = accountBaseCurrency(accounts, selectedAccountIds);
-  const { currency, rate } = useMoneyFx(baseCurrency);
-  const fxRate = rate ?? 1;
+  const { currency } = useMoneyFx(baseCurrency);
+  const sourceCurrencies = useMemo(() => tradeCurrencies(trades), [trades]);
+  const moneyFx = useCurrencyConverter(currency, sourceCurrencies);
+  const fxRate = 1;
+  const displayTrades = useMemo(
+    () => trades.map((trade) => convertTradeMoney(trade, currency, moneyFx.convert)),
+    [trades, currency, moneyFx.convert],
+  );
+  const displaySummary = useMemo(
+    () => summarizeTradesForDisplay(displayTrades, summary),
+    [displayTrades, summary],
+  );
   const compact = useMediaQuery(COMPACT_VIEWPORT);
   const [range, setRange] = useState("30D");
 
@@ -337,11 +353,11 @@ export function HomeView({
           )}
         </Card>
 
-        {summary && !summaryLoading && !summaryError ? (
+        {displaySummary && !summaryLoading && !summaryError ? (
           <div className="min-h-[265px] lg:col-span-2">
             <PerformanceStrip
-              summary={summary}
-              trades={trades}
+              summary={displaySummary}
+              trades={displayTrades}
               currency={currency}
               fxRate={fxRate}
               tradeStatusFilter={tradeStatusFilter}
@@ -373,10 +389,10 @@ export function HomeView({
         onClear={onClearGoal}
       />
 
-      {summary && !summaryLoading && !summaryError ? (
+      {displaySummary && !summaryLoading && !summaryError ? (
         <HomeInsightBento
-          summary={summary}
-          trades={trades}
+          summary={displaySummary}
+          trades={displayTrades}
           currency={currency}
           fxRate={fxRate}
           maxDrawdown={maxDrawdown}
@@ -384,7 +400,7 @@ export function HomeView({
       ) : null}
 
       <HomeAccountContribution
-        trades={trades}
+        trades={displayTrades}
         accounts={accounts}
         currency={currency}
         fxRate={fxRate}
@@ -437,9 +453,9 @@ export function HomeView({
                 {recentTrades.map((trade) => (
                   <TradeListItem
                     key={trade.id}
-                    trade={trade}
+                    trade={convertTradeMoney(trade, currency, moneyFx.convert)}
                     currency={currency}
-                    fxRate={fxRate}
+                    fxRate={1}
                     showDate
                     onSelect={onSelectTrade}
                   />
@@ -455,7 +471,7 @@ export function HomeView({
                     onFilterSymbol,
                     onDeleted,
                   },
-                  fxRate,
+                  moneyFx.convert,
                 )}
                 data={recentTrades}
                 onRowClick={onSelectTrade}

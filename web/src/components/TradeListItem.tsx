@@ -1,6 +1,7 @@
 import { ArrowDownRight, ArrowUpRight, NotebookPen } from "lucide-react";
 import type { Trade } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
+import type { ConvertMoney } from "@/lib/currencyConversion";
 import { usePrivacyMode } from "@/lib/displayPrefs";
 import { fmtDuration, fmtMoney, fmtSignedMoney, fmtTradeDay } from "@/lib/format";
 import { intlLocale } from "@/lib/locale";
@@ -10,7 +11,13 @@ import { Item, ItemContent, ItemTitle } from "./Item";
 import { Pill } from "./Pill";
 import { outlineSurfaceClass } from "./surface-styles";
 import { pnlColor } from "./theme-tokens";
-import { marketLabel, tradeNotional, tradeRMultiple, tradeStatus } from "./tradeColumns";
+import {
+  marketLabel,
+  tradeNotional,
+  tradeRMultiple,
+  tradeStatus,
+  usesPriceTotal,
+} from "./tradeColumns";
 
 /** Tags beyond this get rolled into a "+N", as in the table's Tags column. */
 const MAX_TAGS = 2;
@@ -50,18 +57,34 @@ export function tradeListMeta(trade: Trade, showDate = false): TradeMetaPart[] {
 }
 
 /** Price line: size at entry, then the exit once there is one. */
-export function tradeListPrices(trade: Trade, currency: string, fxRate = 1): string {
+export function tradeListPrices(
+  trade: Trade,
+  currency: string,
+  fxRateOrConvert: number | ConvertMoney = 1,
+): string {
   const locale = intlLocale();
+  const convert: ConvertMoney =
+    typeof fxRateOrConvert === "function"
+      ? fxRateOrConvert
+      : (value) => value * fxRateOrConvert;
   const qty = trade.qty_opened.toFixed(trade.qty_opened % 1 === 0 ? 0 : 2);
-  const entry = fmtMoney(trade.avg_entry_price * fxRate, currency, locale);
+  const formatPrice = (value: number) =>
+    value.toLocaleString(locale, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 8,
+    });
+  const formatValue = usesPriceTotal(trade.instrument_type)
+    ? formatPrice
+    : (value: number) => fmtMoney(convert(value, trade.pnl_currency), currency, locale);
+  const entry = formatValue(trade.avg_entry_price);
   if (trade.avg_exit_price == null) return `${qty} @ ${entry}`;
-  return `${qty} @ ${entry} → ${fmtMoney(trade.avg_exit_price * fxRate, currency, locale)}`;
+  return `${qty} @ ${entry} → ${formatValue(trade.avg_exit_price)}`;
 }
 
 export interface TradeListItemProps {
   trade: Trade;
   currency: string;
-  fxRate?: number;
+  fxRate?: number | ConvertMoney;
   /** Row activation — the peek drawer in both current call sites. */
   onSelect: (trade: Trade) => void;
   /** Prefix the meta line with the trade date. Off for single-day lists. */
@@ -84,6 +107,8 @@ export function TradeListItem({
   className,
 }: TradeListItemProps) {
   usePrivacyMode();
+  const convert: ConvertMoney =
+    typeof fxRate === "function" ? fxRate : (value) => value * (fxRate ?? 1);
   const status = tradeStatus(trade);
   const dir = resolveTradeDirection({
     direction: trade.direction,
@@ -176,21 +201,23 @@ export function TradeListItem({
             )}
           >
             {trade.net_pnl != null
-              ? fmtSignedMoney(trade.net_pnl * fxRate, currency, intlLocale())
+              ? fmtSignedMoney(convert(trade.net_pnl, trade.pnl_currency), currency, intlLocale())
               : "—"}
           </span>
         </div>
 
         <div className="flex items-baseline justify-between gap-3 text-[14px] tabular-nums">
           <span className="min-w-0 truncate text-foreground">
-            {tradeListPrices(trade, currency, fxRate)}
+            {tradeListPrices(trade, currency, convert)}
             {/* Position size, so an option's P&L reconciles: 1 contract moving
                 $0.18 is $18, not $0.18, and the ×100 is invisible otherwise. */}
             <span className="text-muted-foreground @max-[19rem]/trade-row:hidden">
               {" · "}
               {fmtMoney(
-                tradeNotional(trade.qty_opened, trade.avg_entry_price, trade.instrument_type) *
-                  fxRate,
+                convert(
+                  tradeNotional(trade.qty_opened, trade.avg_entry_price, trade.instrument_type),
+                  trade.pnl_currency,
+                ),
                 currency,
                 intlLocale(),
               )}

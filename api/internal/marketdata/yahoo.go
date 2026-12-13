@@ -118,6 +118,68 @@ func chartSymbol(req Request) string {
 			return u
 		}
 	}
+	if mapped := yahooAlias(sym); mapped != "" {
+		return mapped
+	}
+	if req.InstrumentType == "forex" {
+		return yahooForexSymbol(sym)
+	}
+	return sym
+}
+
+func yahooAlias(sym string) string {
+	clean := strings.NewReplacer("/", "", "-", "", "_", "", " ", "").Replace(sym)
+	switch clean {
+	case "BTC", "BTCUSD":
+		return "BTC-USD"
+	case "ETH", "ETHUSD":
+		return "ETH-USD"
+	case "SOL", "SOLUSD":
+		return "SOL-USD"
+	case "XAUUSD", "GOLD":
+		return "GC=F"
+	case "XAGUSD", "SILVER":
+		return "SI=F"
+	case "GC", "GOLD FUTURES", "GOLD FUTURE":
+		return "GC=F"
+	case "SI", "SILVER FUTURES", "SILVER FUTURE":
+		return "SI=F"
+	case "ES", "ES1", "MES", "SP500FUTURES":
+		return "ES=F"
+	case "NQ", "NQ1", "MNQ", "NASDAQFUTURES":
+		return "NQ=F"
+	case "YM", "YM1", "MYM", "DOWFUTURES":
+		return "YM=F"
+	case "RTY", "RTY1", "M2K", "RUSSELLFUTURES":
+		return "RTY=F"
+	case "US30", "DJI", "DJ30":
+		return "^DJI"
+	case "NAS100", "USTEC", "NDX":
+		return "^IXIC"
+	case "SPX500", "US500", "SPX":
+		return "^GSPC"
+	case "GER40", "DE40", "DAX":
+		return "^GDAXI"
+	case "UK100", "FTSE":
+		return "^FTSE"
+	case "JPN225", "JP225", "NIKKEI":
+		return "^N225"
+	case "USOIL", "WTI", "CL", "CL1", "CRUDEOIL":
+		return "CL=F"
+	case "BRENT", "UKOIL", "BZ", "BZ1":
+		return "BZ=F"
+	}
+	return ""
+}
+
+func yahooForexSymbol(sym string) string {
+	clean := strings.NewReplacer("/", "", "-", "", "_", "", " ", "").Replace(sym)
+	if strings.HasSuffix(clean, "=X") {
+		return clean
+	}
+	if len(clean) == 6 {
+		return clean + "=X"
+	}
 	return sym
 }
 

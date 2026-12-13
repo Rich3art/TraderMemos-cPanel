@@ -5,17 +5,19 @@ import { CommandPalette } from "@/components/CommandPalette";
 import { HeaderBar } from "@/components/HeaderBar";
 import { MobileNavDrawer } from "@/components/MobileNavDrawer";
 import { MobileTabBar } from "@/components/MobileTabBar";
-import { AppUpdateBanner } from "@/components/AppUpdateBanner";
 import { Toaster } from "@/components/Toaster";
 import { UnauthorizedHandler } from "@/components/UnauthorizedHandler";
 import { FxConverterModal } from "@/components/tools/FxConverterModal";
 import { KellyModal } from "@/components/tools/KellyModal";
 import { PositionSizeModal } from "@/components/tools/PositionSizeModal";
 import { authApi, type SetupStatus } from "@/lib/api/auth";
+import { getCustomApiBaseUrl, setBaseUrl } from "@/lib/api/client";
 import { useAuth } from "@/lib/auth";
 import { useAppHotkeys } from "@/lib/useAppHotkeys";
 import { useUI } from "@/lib/ui";
 import { NewNoteDrawer } from "./drawers/NewNoteDrawer";
+import { NewGuideDrawer } from "./drawers/NewGuideDrawer";
+import { NewCreatorDrawer } from "./drawers/NewCreatorDrawer";
 import { NewSetupDrawer } from "./drawers/NewSetupDrawer";
 import { NewTradeDrawer } from "./drawers/NewTradeDrawer";
 import { usePrefsSync } from "@/lib/hooks/usePrefsSync";
@@ -62,6 +64,8 @@ function AuthedShell() {
       <KellyModal open={kellyOpen} onOpenChange={setKellyOpen} />
       <FxConverterModal open={fxOpen} onOpenChange={setFxOpen} />
       <NewTradeDrawer />
+      <NewCreatorDrawer />
+      <NewGuideDrawer />
       <NewSetupDrawer />
       <NewNoteDrawer />
     </div>
@@ -76,12 +80,21 @@ function UnauthedGate() {
 
   useEffect(() => {
     let cancelled = false;
-    authApi
-      .setupStatus()
-      .then((s) => {
+    const load = async () => {
+      try {
+        const s = await authApi.setupStatus();
         if (!cancelled) setStatus(s);
-      })
-      .catch(() => {
+      } catch {
+        if (getCustomApiBaseUrl()) {
+          setBaseUrl("");
+          try {
+            const s = await authApi.setupStatus();
+            if (!cancelled) setStatus(s);
+            return;
+          } catch {
+            /* fall through to login */
+          }
+        }
         // API unreachable — fall through to login (Server URL can be fixed there).
         if (!cancelled) {
           setStatus({
@@ -89,10 +102,13 @@ function UnauthedGate() {
             registration_open: false,
             user_count: -1,
             min_password_length: 10,
+            google_login_enabled: false,
           });
           setLoadError("Could not reach API — check Server URL on the sign-in screen.");
         }
-      });
+      }
+    };
+    void load();
     return () => {
       cancelled = true;
     };
@@ -118,7 +134,13 @@ function UnauthedGate() {
     return <SetupScreen />;
   }
 
-  return <LoginScreen registrationOpen={status.registration_open} banner={loadError} />;
+  return (
+    <LoginScreen
+      registrationOpen={status.registration_open}
+      googleLoginEnabled={Boolean(status.google_login_enabled)}
+      banner={loadError}
+    />
+  );
 }
 
 const AUTH_ENTRY_PATHS = new Set(["/setup", "/login"]);
@@ -155,7 +177,6 @@ export function AppShell() {
   return (
     <Toaster>
       <UnauthorizedHandler />
-      <AppUpdateBanner />
       {!authed ? <UnauthedGate /> : <AuthedShell />}
     </Toaster>
   );

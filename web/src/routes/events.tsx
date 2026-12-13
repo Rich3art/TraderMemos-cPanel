@@ -3,6 +3,8 @@ import { useMemo } from "react";
 import {
   addDaysKey,
   EconomicEventsView,
+  CALENDAR_SECTORS,
+  type EconomicCalendarSector,
   IMPACT_VALUES,
   weekStartKey,
 } from "@/app/screens/EconomicEventsView";
@@ -14,6 +16,7 @@ const MAX_WEEK_OFFSET = 104;
 
 export function validateEventsSearch(search: Record<string, unknown>): {
   wk: number;
+  sector?: EconomicCalendarSector;
   imp?: string[];
   ccy?: string[];
 } {
@@ -25,12 +28,17 @@ export function validateEventsSearch(search: Record<string, unknown>): {
   const strings = (v: unknown) =>
     Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
   const imp = strings(search.imp).filter((v) => (IMPACT_VALUES as string[]).includes(v));
+  const sector =
+    typeof search.sector === "string" && CALENDAR_SECTORS.includes(search.sector as EconomicCalendarSector)
+      ? (search.sector as EconomicCalendarSector)
+      : undefined;
   const ccy = strings(search.ccy)
     .map((v) => v.toUpperCase())
     .filter((v) => /^[A-Z]{3}$/.test(v));
 
   return {
     wk,
+    sector,
     imp: imp.length ? imp : undefined,
     ccy: ccy.length ? ccy : undefined,
   };
@@ -42,7 +50,7 @@ export const Route = createFileRoute("/events")({
 });
 
 function EventsPage() {
-  const { wk, imp, ccy } = Route.useSearch();
+  const { wk, sector, imp, ccy } = Route.useSearch();
   const navigate = Route.useNavigate();
   const { timeZone } = getDisplayTimeOpts();
 
@@ -80,6 +88,10 @@ function EventsPage() {
       impact={imp}
       onImpactChange={(next) =>
         void navigate({ to: "/events", search: (prev) => ({ ...prev, imp: next }) })
+      }
+      sector={sector}
+      onSectorChange={(next) =>
+        void navigate({ to: "/events", search: (prev) => ({ ...prev, sector: next }) })
       }
       currencies={ccy}
       onCurrenciesChange={(next) =>

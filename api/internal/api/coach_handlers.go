@@ -305,6 +305,9 @@ func (s *Server) coachRiskRules(ctx context.Context, userID string) (analytics.C
 	if row.MaxDailyLoss.Valid {
 		rules.MaxDailyLoss = row.MaxDailyLoss.Float64
 	}
+	if row.MaxDailyDrawdown.Valid {
+		rules.MaxDailyDrawdown = row.MaxDailyDrawdown.Float64
+	}
 	return rules, nil
 }
 

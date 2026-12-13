@@ -1,0 +1,1 @@
+ALTER TABLE app_branding ADD COLUMN logo_url TEXT NOT NULL DEFAULT '';

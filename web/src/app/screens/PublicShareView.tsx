@@ -11,6 +11,7 @@ import { WinLossRecord } from "@/components/WinLossRecord";
 import { cn } from "@/lib/cn";
 import type { PublicShareSummary } from "@/lib/api/share";
 import { fmtPct, fmtSignedMoney } from "@/lib/format";
+import { useBranding } from "@/lib/hooks/useBranding";
 import { usePublicShare } from "@/lib/hooks/useShareLinks";
 import { intlLocale } from "@/lib/locale";
 
@@ -117,13 +118,15 @@ function ShareEquityLine({ data }: { data: PublicShareSummary }) {
 /** Read-only public performance page behind a share link (`/s/$token`). */
 export function PublicShareView({ token }: PublicShareViewProps) {
   const { data, isPending, isError } = usePublicShare(token);
+  const branding = useBranding();
   const locale = intlLocale();
+  const appName = branding.data?.app_name || "TraderMemos";
 
   const header = (
     <header className="mx-auto flex w-full max-w-2xl items-center gap-2.5">
       <AppLogo size={26} />
       <div className="min-w-0">
-        <p className="text-[14px] font-bold tracking-[-0.01em] text-foreground">TraderMemos</p>
+        <p className="text-[14px] font-bold tracking-[-0.01em] text-foreground">{appName}</p>
         <p className="text-[11px] text-muted-foreground">{t`Shared performance record`}</p>
       </div>
     </header>

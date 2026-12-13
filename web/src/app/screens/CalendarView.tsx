@@ -18,7 +18,8 @@ import { Button } from "@/components/ui/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/HoverCard";
 import { heroPnlClass, pnlBgTint, pnlColor, TINTED_LABEL_SUBTLE } from "@/components/theme-tokens";
 
-import type { Account, CashTransaction, EquityPoint, Summary, Trade } from "@/lib/api/types";
+import type { EconomicEvent } from "@/lib/api/economicEvents";
+import type { Account, CashTransaction, EquityPoint, JournalNote, Summary, Trade } from "@/lib/api/types";
 import { netDeposits } from "@/lib/headerStats";
 import {
   balanceAsOf,
@@ -94,10 +95,19 @@ export interface CalendarViewProps {
   dayTrades: Trade[];
   dayTradesLoading: boolean;
   dayTradesError: boolean;
+  dayNotes?: JournalNote[];
+  dayNotesLoading?: boolean;
+  dayNotesError?: boolean;
+  dayEvents?: EconomicEvent[];
+  dayEventsLoading?: boolean;
+  dayEventsError?: boolean;
   currency: string;
   /** Quick peek drawer */
   onSelectTrade: (t: Trade) => void;
   onOpenDayReview?: (day: string) => void;
+  onOpenSessionPlan?: (day: string) => void;
+  onNewTrade?: () => void;
+  onNewNote?: () => void;
 }
 
 /** Softer P&L ink for heatmap cells — teal/rose, less neon than --color-profit/loss. */
@@ -150,9 +160,18 @@ export function CalendarView({
   dayTrades,
   dayTradesLoading,
   dayTradesError,
+  dayNotes,
+  dayNotesLoading,
+  dayNotesError,
+  dayEvents,
+  dayEventsLoading,
+  dayEventsError,
   currency,
   onSelectTrade,
   onOpenDayReview,
+  onOpenSessionPlan,
+  onNewTrade,
+  onNewNote,
 }: CalendarViewProps) {
   usePrivacyMode();
   const tradeDateBasis = useDisplayPrefs((s) => s.tradeDateBasis);
@@ -528,6 +547,31 @@ export function CalendarView({
                           const winRate = dayWinRate(rec);
                           const isSelected = selectedDay === cell.date;
                           const isToday = cell.date === today;
+                          const planAction = onOpenSessionPlan ? (
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              aria-label={`Plan session for ${cell.date}`}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                onOpenSessionPlan(cell.date);
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter" || event.key === " ") {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                  onOpenSessionPlan(cell.date);
+                                }
+                              }}
+                              className={cn(
+                                "mt-auto self-center rounded border border-border/70 bg-background/70 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground shadow-sm",
+                                "hover:border-ring hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+                                "@max-[3.5rem]/day:px-1 @max-[3.5rem]/day:text-[9px]",
+                              )}
+                            >
+                              Plan
+                            </span>
+                          ) : null;
                           const dayBody = (
                             <>
                               <span
@@ -586,6 +630,7 @@ export function CalendarView({
                                   )}
                                 </span>
                               ) : null}
+                              {planAction}
                             </>
                           );
                           const dayClass = cn(
@@ -777,10 +822,18 @@ export function CalendarView({
         dayTrades={dayTrades}
         dayTradesLoading={dayTradesLoading}
         dayTradesError={dayTradesError}
+        dayNotes={dayNotes}
+        dayNotesLoading={dayNotesLoading}
+        dayNotesError={dayNotesError}
+        dayEvents={dayEvents}
+        dayEventsLoading={dayEventsLoading}
+        dayEventsError={dayEventsError}
         currency={displayCurrency}
         fxRate={fxRate}
         onSelectTrade={onSelectTrade}
         onOpenDayReview={onOpenDayReview}
+        onNewTrade={onNewTrade}
+        onNewNote={onNewNote}
       />
 
       <Modal

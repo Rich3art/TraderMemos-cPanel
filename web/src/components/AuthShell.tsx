@@ -1,6 +1,7 @@
 import { type ReactNode, useId } from "react";
 import { AppLogo } from "@/components/AppLogo";
 import { cn } from "@/lib/cn";
+import { useBranding } from "@/lib/hooks/useBranding";
 
 /**
  * Equity curve at panel scale: a smooth run with one drawdown, drawn on load,
@@ -158,6 +159,8 @@ export function AuthShell({
   children: ReactNode;
   formClassName?: string;
 }) {
+  const branding = useBranding();
+  const appName = branding.data?.app_name || "TraderMemos";
   return (
     <div className="min-h-svh w-full bg-background lg:grid lg:grid-cols-[1.1fr_minmax(0,1fr)]">
       <div className="relative hidden flex-col justify-between gap-10 overflow-hidden bg-sidebar p-10 lg:flex xl:p-14">
@@ -173,7 +176,7 @@ export function AuthShell({
 
         <div className="relative flex items-center gap-2.5">
           <AppLogo size={30} />
-          <p className="text-base font-semibold tracking-tight text-foreground">TraderMemos</p>
+          <p className="text-base font-semibold tracking-tight text-foreground">{appName}</p>
         </div>
 
         <div className="relative flex flex-col gap-10">
@@ -202,7 +205,7 @@ export function AuthShell({
         />
         <div className="relative mb-8 flex flex-col items-center gap-2.5 lg:hidden">
           <AppLogo size={36} />
-          <p className="text-base font-semibold tracking-tight text-foreground">TraderMemos</p>
+          <p className="text-base font-semibold tracking-tight text-foreground">{appName}</p>
         </div>
         <section
           data-auth-surface

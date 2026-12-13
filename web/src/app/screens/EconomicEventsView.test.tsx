@@ -1,9 +1,11 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { EconomicEvent } from "@/lib/api/economicEvents";
 import {
   addDaysKey,
   EconomicEventsView,
+  economicEventSector,
   formatWeekLabel,
   weekStartKey,
 } from "./EconomicEventsView";
@@ -31,6 +33,7 @@ const baseProps = {
   onPrevWeek: vi.fn<() => void>(),
   onNextWeek: vi.fn<() => void>(),
   onThisWeek: vi.fn<() => void>(),
+  onSectorChange: vi.fn<(next?: string) => void>(),
   onImpactChange: vi.fn<(next?: string[]) => void>(),
   onCurrenciesChange: vi.fn<(next?: string[]) => void>(),
 };
@@ -81,9 +84,54 @@ describe("EconomicEventsView", () => {
     expect(screen.getByText("No events match the filters")).toBeInTheDocument();
   });
 
+  it("filters by calendar sector", () => {
+    render(
+      <EconomicEventsView
+        {...baseProps}
+        sector="energy"
+        events={[
+          ev({ id: 1, title: "CPI y/y" }),
+          ev({ id: 2, title: "Crude Oil Inventories", country: "USD" }),
+        ]}
+      />,
+    );
+    expect(screen.getByText("Crude Oil Inventories")).toBeInTheDocument();
+    expect(screen.queryByText("CPI y/y")).not.toBeInTheDocument();
+  });
+
   it("shows an error state when the query fails", () => {
     render(<EconomicEventsView {...baseProps} error events={[]} />);
     expect(screen.getByText("Couldn't load events")).toBeInTheDocument();
+  });
+
+  it("opens event details with impact analysis and a source link", async () => {
+    render(
+      <EconomicEventsView
+        {...baseProps}
+        events={[ev({ actual: "3.1%", provider: "official-us" })]}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("row", { name: /cpi y\/y/i }));
+
+    expect(screen.getByRole("heading", { name: /cpi y\/y/i })).toBeInTheDocument();
+    expect(screen.getByText("AI impact analysis")).toBeInTheDocument();
+    expect(screen.getByText(/above forecast/i)).toBeInTheDocument();
+    expect(screen.getByText("Official U.S. sources")).toBeInTheDocument();
+    expect(screen.getByText(/BLS.gov cannot vouch/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /open source calendar/i })).toHaveAttribute(
+      "href",
+      "https://www.bls.gov/schedule/news_release/",
+    );
+  });
+});
+
+describe("economicEventSector", () => {
+  it("classifies sector-specific events and defaults macro currency events to forex", () => {
+    expect(economicEventSector(ev({ title: "Crude Oil Inventories" }))).toBe("energy");
+    expect(economicEventSector(ev({ title: "Bitcoin ETF Flow" }))).toBe("crypto");
+    expect(economicEventSector(ev({ title: "Gold Reserves" }))).toBe("metals");
+    expect(economicEventSector(ev({ title: "Non-Farm Employment Change" }))).toBe("forex");
   });
 });
 

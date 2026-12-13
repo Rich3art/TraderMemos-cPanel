@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import {
   BookOpen,
+  BookOpenCheck,
   CalendarDays,
   Calculator,
   House,
@@ -62,6 +63,13 @@ const NAV_COMMANDS: Array<{
     icon: Newspaper,
     keywords: ["news", "economic calendar", "cpi", "nfp", "fomc"],
   },
+  {
+    id: "nav-news",
+    label: "News",
+    to: "/news",
+    icon: Newspaper,
+    keywords: ["forex news", "crypto news", "metals news", "market news"],
+  },
   { id: "nav-playbook", label: "Playbook", to: "/playbook", icon: BookOpen },
   {
     id: "nav-notes",
@@ -113,6 +121,13 @@ const ACTION_COMMANDS: Array<{
     modal: "new-note",
     icon: StickyNote,
     keywords: ["journal"],
+  },
+  {
+    id: "action-new-guide",
+    label: "New Guide",
+    modal: "new-guide",
+    icon: BookOpenCheck,
+    keywords: ["guided trade", "plan", "psychology", "ai"],
   },
 ];
 

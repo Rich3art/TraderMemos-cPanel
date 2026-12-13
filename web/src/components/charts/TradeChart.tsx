@@ -8,9 +8,34 @@ import {
   type SeriesMarker,
   type Time,
 } from "lightweight-charts";
-import { ChartCandlestick, Maximize2, Play, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import {
+  Activity,
+  ArrowUpRight,
+  ChartCandlestick,
+  Maximize2,
+  MousePointer2,
+  MoveHorizontal,
+  MoveVertical,
+  Play,
+  Redo2,
+  Save,
+  Slash,
+  Square,
+  Trash2,
+  Undo2,
+  X,
+} from "lucide-react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+  type SetStateAction,
+} from "react";
 import type { Execution } from "@/lib/api/types";
+import { chartAnnotationsApi, type ChartAnnotationScope } from "@/lib/api/chartAnnotations";
 import type { MarketBar, BarInterval } from "@/lib/api/market";
 import { cn } from "@/lib/cn";
 import { SegmentedControl } from "@/components/SegmentedControl";
@@ -22,6 +47,92 @@ import { BAR_INTERVALS, tradeChartTheme } from "./tradeChartTheme";
 
 /** The fill fields the chart draws — synthetic backtest fills qualify too. */
 export type ChartFill = Pick<Execution, "side" | "quantity" | "price" | "executed_at">;
+
+type PointToPointDrawingType =
+  | "trendline"
+  | "rectangle"
+  | "arrow"
+  | "curved-arrow"
+  | "fib-projection";
+
+type DrawingTool = "select" | "horizontal" | "vertical" | PointToPointDrawingType;
+
+export type ChartDrawing =
+  | { id: string; type: PointToPointDrawingType; from: DrawingPoint; to: DrawingPoint }
+  | { id: string; type: "horizontal"; price: number }
+  | { id: string; type: "vertical"; time: number };
+
+type DrawingPoint = { time: number; price: number };
+
+type DraftDrawing = { type: PointToPointDrawingType; from: DrawingPoint; to: DrawingPoint };
+
+const DRAWING_COLOR = "#38bdf8";
+const DRAWING_FILL = "rgba(56, 189, 248, 0.12)";
+const FIB_LEVELS = [0, 0.618, 1, 1.272, 1.618, 2.618] as const;
+const DRAWING_STORAGE_PREFIX = "tradermemos-chart-drawings:";
+
+export function drawingStorageKey(symbol: string, interval: BarInterval) {
+  return `${DRAWING_STORAGE_PREFIX}${symbol.trim().toUpperCase()}:${interval}`;
+}
+
+export function readStoredChartDrawings(symbol: string, interval: BarInterval): ChartDrawing[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(drawingStorageKey(symbol, interval)) ?? "[]") as unknown;
+    return Array.isArray(parsed) ? parsed.filter(isChartDrawing) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function clearStoredChartDrawings(symbol: string, interval: BarInterval) {
+  try {
+    localStorage.removeItem(drawingStorageKey(symbol, interval));
+  } catch {
+    // Local drawing persistence is best-effort.
+  }
+}
+
+function isDrawingTool(value: string): value is DrawingTool {
+  return [
+    "select",
+    "trendline",
+    "horizontal",
+    "vertical",
+    "rectangle",
+    "arrow",
+    "curved-arrow",
+    "fib-projection",
+  ].includes(value);
+}
+
+function isPointToPointDrawingType(value: string): value is PointToPointDrawingType {
+  return ["trendline", "rectangle", "arrow", "curved-arrow", "fib-projection"].includes(value);
+}
+
+function isChartDrawing(value: unknown): value is ChartDrawing {
+  if (!value || typeof value !== "object") return false;
+  const d = value as Partial<ChartDrawing>;
+  if (typeof d.id !== "string" || typeof d.type !== "string") return false;
+  if (d.type === "horizontal") return typeof d.price === "number";
+  if (d.type === "vertical") return typeof d.time === "number";
+  if (isPointToPointDrawingType(d.type)) {
+    const maybe = d as Partial<Extract<ChartDrawing, { type: PointToPointDrawingType }>>;
+    return Boolean(
+      maybe.from &&
+        maybe.to &&
+        typeof maybe.from.time === "number" &&
+        typeof maybe.from.price === "number" &&
+        typeof maybe.to.time === "number" &&
+        typeof maybe.to.price === "number",
+    );
+  }
+  return false;
+}
+
+function makeDrawingId() {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  return `drawing-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
 
 function fillMarkers(fills: ChartFill[]): SeriesMarker<Time>[] {
   return fills.map((f) => ({
@@ -67,6 +178,10 @@ export interface TradeChartProps {
   /** Toggles replay mode; renders a play/exit button in the header. */
   onToggleReplay?: () => void;
   replayActive?: boolean;
+  /** Enables local chart drawing tools. Drawings are saved per symbol and interval in this browser. */
+  drawingTools?: boolean;
+  /** Persists drawings against the authenticated setup/trade/playbook/chart context. */
+  annotationScope?: ChartAnnotationScope | null;
 }
 
 export function TradeChart({
@@ -90,7 +205,10 @@ export function TradeChart({
   replayUpTo = null,
   onToggleReplay,
   replayActive = false,
+  drawingTools = false,
+  annotationScope = null,
 }: TradeChartProps) {
+  const symbol = _symbol.trim().toUpperCase();
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -98,7 +216,15 @@ export function TradeChart({
   const fitKeyRef = useRef<string | null>(null);
   // Price range of the bars revealed so far; null when not replaying.
   const replayRangeRef = useRef<{ lo: number; hi: number } | null>(null);
+  const drawingButtonGroupId = useId();
   const [ready, setReady] = useState(false);
+  const [activeTool, setActiveTool] = useState<DrawingTool>("select");
+  const [drawings, setDrawings] = useState<ChartDrawing[]>([]);
+  const [draft, setDraft] = useState<DraftDrawing | null>(null);
+  const [drawingsDirty, setDrawingsDirty] = useState(false);
+  const [annotationsLoading, setAnnotationsLoading] = useState(false);
+  const [annotationsSaving, setAnnotationsSaving] = useState(false);
+  const [annotationsError, setAnnotationsError] = useState("");
 
   const showInterval = Boolean(onIntervalChange) && !(hideIntervalWhenEmpty && empty);
   const overlayMessage = loading
@@ -110,6 +236,294 @@ export function TradeChart({
         : bars && bars.length === 0
           ? "No bars for this window."
           : null;
+  const canDraw = drawingTools && ready && !loading && !overlayMessage;
+  const drawingKey = useMemo(() => drawingStorageKey(symbol, interval), [symbol, interval]);
+  const annotationEntityKey =
+    annotationScope && annotationScope.entityId
+      ? `${annotationScope.entityType}:${annotationScope.entityId}`
+      : "";
+
+  useEffect(() => {
+    if (!drawingTools) return;
+    let cancelled = false;
+    async function loadDrawings() {
+      setDraft(null);
+      setAnnotationsError("");
+      if (!annotationScope?.entityId) {
+        setDrawings(readStoredChartDrawings(symbol, interval));
+        setDrawingsDirty(false);
+        return;
+      }
+      setAnnotationsLoading(true);
+      try {
+        const record = await chartAnnotationsApi.get<ChartDrawing>(annotationScope, symbol, interval);
+        if (cancelled) return;
+        const serverDrawings = Array.isArray(record.drawings)
+          ? record.drawings.filter(isChartDrawing)
+          : [];
+        const fallbackDrawings = readStoredChartDrawings(symbol, interval);
+        setDrawings(serverDrawings.length > 0 ? serverDrawings : fallbackDrawings);
+        setDrawingsDirty(serverDrawings.length === 0 && fallbackDrawings.length > 0);
+      } catch {
+        if (cancelled) return;
+        setDrawings(readStoredChartDrawings(symbol, interval));
+        setDrawingsDirty(false);
+        setAnnotationsError("Could not load saved annotations.");
+      } finally {
+        if (!cancelled) setAnnotationsLoading(false);
+      }
+    }
+    void loadDrawings();
+    return () => {
+      cancelled = true;
+    };
+  }, [annotationEntityKey, drawingKey, drawingTools, interval, symbol]);
+
+  useEffect(() => {
+    if (!drawingTools) return;
+    try {
+      localStorage.setItem(drawingKey, JSON.stringify(drawings));
+    } catch {
+      // Local drawing persistence is best-effort.
+    }
+  }, [drawingKey, drawingTools, drawings]);
+
+  function setChartDrawings(next: SetStateAction<ChartDrawing[]>) {
+    setDrawings((prev) => {
+      const resolved = typeof next === "function" ? (next as (current: ChartDrawing[]) => ChartDrawing[])(prev) : next;
+      setDrawingsDirty(true);
+      setAnnotationsError("");
+      return resolved;
+    });
+  }
+
+  function eventToPoint(e: PointerEvent<HTMLDivElement>): DrawingPoint | null {
+    const el = containerRef.current;
+    const chart = chartRef.current;
+    const series = seriesRef.current;
+    if (!el || !chart || !series) return null;
+    const rect = el.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const time = chart.timeScale().coordinateToTime(x);
+    const price = series.coordinateToPrice(y);
+    if (time == null || price == null) return null;
+    return { time: Number(time), price };
+  }
+
+  function drawingPointToXY(point: DrawingPoint) {
+    const chart = chartRef.current;
+    const series = seriesRef.current;
+    const x = chart?.timeScale().timeToCoordinate(point.time as Time);
+    const y = series?.priceToCoordinate(point.price);
+    if (x == null || y == null) return null;
+    return { x, y };
+  }
+
+  function priceToY(price: number) {
+    return seriesRef.current?.priceToCoordinate(price) ?? null;
+  }
+
+  function timeToX(time: number) {
+    return chartRef.current?.timeScale().timeToCoordinate(time as Time) ?? null;
+  }
+
+  const svgId = useId().replace(/:/g, "");
+  const arrowMarkerId = `${svgId}-drawing-arrow`;
+
+  function handleDrawingPointerDown(e: PointerEvent<HTMLDivElement>) {
+    if (!canDraw || activeTool === "select") return;
+    const point = eventToPoint(e);
+    if (!point) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if (activeTool === "horizontal") {
+      setChartDrawings((prev) => [
+        ...prev,
+        { id: makeDrawingId(), type: "horizontal", price: point.price },
+      ]);
+      return;
+    }
+    if (activeTool === "vertical") {
+      setChartDrawings((prev) => [...prev, { id: makeDrawingId(), type: "vertical", time: point.time }]);
+      return;
+    }
+    setDraft({ type: activeTool, from: point, to: point });
+  }
+
+  function handleDrawingPointerMove(e: PointerEvent<HTMLDivElement>) {
+    if (!canDraw || !draft) return;
+    const point = eventToPoint(e);
+    if (!point) return;
+    setDraft((cur) => (cur ? { ...cur, to: point } : null));
+  }
+
+  function handleDrawingPointerUp(e: PointerEvent<HTMLDivElement>) {
+    if (!canDraw || !draft) return;
+    const point = eventToPoint(e);
+    e.currentTarget.releasePointerCapture(e.pointerId);
+    if (!point) {
+      setDraft(null);
+      return;
+    }
+    const done = { ...draft, id: makeDrawingId(), to: point } as ChartDrawing;
+    setChartDrawings((prev) => [...prev, done]);
+    setDraft(null);
+  }
+
+  function undoDrawing() {
+    setChartDrawings((prev) => prev.slice(0, -1));
+    setDraft(null);
+  }
+
+  function clearDrawings() {
+    setChartDrawings([]);
+    setDraft(null);
+  }
+
+  async function saveAnnotations() {
+    if (!drawingTools || !annotationScope?.entityId) {
+      setDrawingsDirty(false);
+      return;
+    }
+    setAnnotationsSaving(true);
+    setAnnotationsError("");
+    try {
+      const record = await chartAnnotationsApi.save<ChartDrawing>(annotationScope, symbol, interval, drawings);
+      const savedDrawings = Array.isArray(record.drawings)
+        ? record.drawings.filter(isChartDrawing)
+        : drawings;
+      setDrawings(savedDrawings);
+      setDrawingsDirty(false);
+    } catch {
+      setAnnotationsError("Could not save annotations.");
+    } finally {
+      setAnnotationsSaving(false);
+    }
+  }
+
+  function renderDrawing(drawing: ChartDrawing | DraftDrawing, key: string) {
+    if (drawing.type === "horizontal") {
+      const y = priceToY(drawing.price);
+      if (y == null) return null;
+      return <line key={key} x1={0} x2="100%" y1={y} y2={y} stroke={DRAWING_COLOR} strokeWidth={1.5} />;
+    }
+    if (drawing.type === "vertical") {
+      const x = timeToX(drawing.time);
+      if (x == null) return null;
+      return <line key={key} x1={x} x2={x} y1={0} y2="100%" stroke={DRAWING_COLOR} strokeWidth={1.5} />;
+    }
+    const from = drawingPointToXY(drawing.from);
+    const to = drawingPointToXY(drawing.to);
+    if (!from || !to) return null;
+    if (drawing.type === "rectangle") {
+      const x = Math.min(from.x, to.x);
+      const y = Math.min(from.y, to.y);
+      return (
+        <rect
+          key={key}
+          x={x}
+          y={y}
+          width={Math.abs(to.x - from.x)}
+          height={Math.abs(to.y - from.y)}
+          fill={DRAWING_FILL}
+          stroke={DRAWING_COLOR}
+          strokeWidth={1.5}
+        />
+      );
+    }
+    if (drawing.type === "arrow") {
+      return (
+        <line
+          key={key}
+          x1={from.x}
+          y1={from.y}
+          x2={to.x}
+          y2={to.y}
+          stroke={DRAWING_COLOR}
+          strokeWidth={1.8}
+          markerEnd={`url(#${arrowMarkerId})`}
+        />
+      );
+    }
+    if (drawing.type === "curved-arrow") {
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const len = Math.max(Math.hypot(dx, dy), 1);
+      const bend = Math.min(Math.max(len * 0.25, 24), 80);
+      const cx = (from.x + to.x) / 2 - (dy / len) * bend;
+      const cy = (from.y + to.y) / 2 + (dx / len) * bend;
+      return (
+        <path
+          key={key}
+          d={`M ${from.x} ${from.y} Q ${cx} ${cy} ${to.x} ${to.y}`}
+          fill="none"
+          stroke={DRAWING_COLOR}
+          strokeWidth={1.8}
+          markerEnd={`url(#${arrowMarkerId})`}
+        />
+      );
+    }
+    if (drawing.type === "fib-projection") {
+      const width = containerRef.current?.clientWidth ?? 0;
+      const projection = drawing.to.price - drawing.from.price;
+      const lineStart = Math.min(from.x, to.x);
+      const lineEnd = width > 0 ? width : "100%";
+      const labelX = width > 0 ? Math.min(Math.max(to.x + 8, 6), Math.max(width - 74, 6)) : to.x + 8;
+      return (
+        <g key={key}>
+          <line
+            x1={from.x}
+            y1={from.y}
+            x2={to.x}
+            y2={to.y}
+            stroke={DRAWING_COLOR}
+            strokeWidth={1.4}
+            strokeDasharray="4 4"
+          />
+          {FIB_LEVELS.map((level) => {
+            const price = drawing.to.price + projection * level;
+            const y = priceToY(price);
+            if (y == null) return null;
+            return (
+              <g key={level}>
+                <line
+                  x1={lineStart}
+                  x2={lineEnd}
+                  y1={y}
+                  y2={y}
+                  stroke={DRAWING_COLOR}
+                  strokeWidth={1.1}
+                  strokeOpacity={level === 0 || level === 1 ? 0.95 : 0.7}
+                />
+                <text
+                  x={labelX}
+                  y={y - 4}
+                  fill={DRAWING_COLOR}
+                  fontSize={11}
+                  paintOrder="stroke"
+                  stroke="rgba(15, 23, 42, 0.85)"
+                  strokeWidth={3}
+                >
+                  {level.toFixed(level === 0 || level === 1 ? 0 : 3)}
+                </text>
+              </g>
+            );
+          })}
+        </g>
+      );
+    }
+    return (
+      <line
+        key={key}
+        x1={from.x}
+        y1={from.y}
+        x2={to.x}
+        y2={to.y}
+        stroke={DRAWING_COLOR}
+        strokeWidth={1.8}
+      />
+    );
+  }
 
   useEffect(() => {
     const el = containerRef.current;
@@ -284,6 +698,84 @@ export function TradeChart({
               options={BAR_INTERVALS}
             />
           )}
+          {drawingTools && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div
+                className="flex items-center gap-1 rounded-md bg-muted/70 p-1"
+                role="group"
+                aria-labelledby={drawingButtonGroupId}
+              >
+                <span id={drawingButtonGroupId} className="sr-only">
+                  Chart drawing tools
+                </span>
+                {(
+                  [
+                    ["select", MousePointer2, "Select or pan chart"],
+                    ["trendline", Slash, "Draw trendline"],
+                    ["horizontal", MoveHorizontal, "Draw horizontal level"],
+                    ["vertical", MoveVertical, "Draw vertical marker"],
+                    ["rectangle", Square, "Draw rectangle"],
+                    ["arrow", ArrowUpRight, "Draw straight arrow"],
+                    ["curved-arrow", Redo2, "Draw curved arrow"],
+                    ["fib-projection", Activity, "Draw Fibonacci projection"],
+                  ] as const
+                ).map(([tool, Icon, label]) => {
+                  return (
+                    <Button
+                      key={tool}
+                      type="button"
+                      variant={activeTool === tool ? "secondary" : "ghost"}
+                      size="icon"
+                      aria-label={label}
+                      title={label}
+                      onClick={() => isDrawingTool(tool) && setActiveTool(tool)}
+                    >
+                      <Icon size={14} strokeWidth={1.5} aria-hidden />
+                    </Button>
+                  );
+                })}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Undo last drawing"
+                  title="Undo last drawing"
+                  disabled={drawings.length === 0 || annotationsLoading}
+                  onClick={undoDrawing}
+                >
+                  <Undo2 size={14} strokeWidth={1.5} aria-hidden />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Clear drawings"
+                  title="Clear drawings"
+                  disabled={drawings.length === 0 || annotationsLoading}
+                  onClick={clearDrawings}
+                >
+                  <Trash2 size={14} strokeWidth={1.5} aria-hidden />
+                </Button>
+              </div>
+              <Button
+                type="button"
+                variant={drawingsDirty ? "soft" : "ghost"}
+                size="sm"
+                aria-label="Save annotations"
+                title={annotationScope?.entityId ? "Save annotations" : "Annotations save with setup"}
+                disabled={
+                  annotationsLoading ||
+                  annotationsSaving ||
+                  (!drawingsDirty && Boolean(annotationScope?.entityId))
+                }
+                onClick={() => void saveAnnotations()}
+                className="h-8 gap-1.5"
+              >
+                <Save size={14} strokeWidth={1.5} aria-hidden />
+                {annotationsSaving ? "Saving..." : annotationScope?.entityId ? "Save annotations" : "Saved locally"}
+              </Button>
+            </div>
+          )}
           {onToggleReplay && (
             <Button
               type="button"
@@ -333,6 +825,45 @@ export function TradeChart({
           </div>
         )}
         <div ref={containerRef} className="h-full w-full" />
+        {drawingTools && (
+          <>
+            {annotationsError ? (
+              <div className="absolute right-2 bottom-2 z-30 rounded-md bg-destructive/10 px-2 py-1 text-[11px] text-destructive">
+                {annotationsError}
+              </div>
+            ) : null}
+          </>
+        )}
+        {drawingTools && (
+          <div
+            className={cn(
+              "absolute inset-0 z-20",
+              canDraw && activeTool !== "select" ? "cursor-crosshair" : "pointer-events-none",
+            )}
+            onPointerDown={handleDrawingPointerDown}
+            onPointerMove={handleDrawingPointerMove}
+            onPointerUp={handleDrawingPointerUp}
+            onPointerCancel={() => setDraft(null)}
+          >
+            <svg className="h-full w-full overflow-visible">
+              <defs>
+                <marker
+                  id={arrowMarkerId}
+                  markerWidth="8"
+                  markerHeight="8"
+                  refX="7"
+                  refY="4"
+                  orient="auto"
+                  markerUnits="strokeWidth"
+                >
+                  <path d="M 0 0 L 8 4 L 0 8 z" fill={DRAWING_COLOR} />
+                </marker>
+              </defs>
+              {drawings.map((d) => renderDrawing(d, d.id))}
+              {draft && renderDrawing(draft, "draft")}
+            </svg>
+          </div>
+        )}
       </div>
     </div>
   );

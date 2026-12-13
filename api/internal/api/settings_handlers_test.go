@@ -18,7 +18,7 @@ func TestRiskRulesRoundTrip(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &empty))
 	require.Nil(t, empty["max_risk_per_trade"])
 
-	body := `{"max_risk_per_trade":100,"max_daily_loss":300,"max_open_risk":250,"default_account_risk_pct":1,"max_trades_per_day":5}`
+	body := `{"max_risk_per_trade":100,"max_daily_loss":300,"max_daily_drawdown":200,"max_open_risk":250,"default_account_risk_pct":1,"max_trades_per_day":5}`
 	rec = do(s, http.MethodPut, "/api/v1/settings/risk-rules", body, tok)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
@@ -28,6 +28,7 @@ func TestRiskRulesRoundTrip(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
 	require.Equal(t, 100.0, got["max_risk_per_trade"])
 	require.Equal(t, 300.0, got["max_daily_loss"])
+	require.Equal(t, 200.0, got["max_daily_drawdown"])
 	require.Equal(t, 1.0, got["default_account_risk_pct"])
 	require.Equal(t, 5.0, got["max_trades_per_day"])
 
@@ -64,6 +65,29 @@ func TestAnnualGoalRoundTrip(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
 	require.Nil(t, got["amount"])
+}
+
+func TestPsychologyQuestionsRoundTrip(t *testing.T) {
+	s := testServer(t)
+	tok := registerAndLogin(t, s, "psychology@x.com")
+
+	rec := do(s, http.MethodGet, "/api/v1/settings/psychology-questions", "", tok)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var empty map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &empty))
+	require.Empty(t, empty["questions"])
+
+	body := `{"questions":["Am I calm?","Am I following my plan?","Am I calm?","  "]}`
+	rec = do(s, http.MethodPut, "/api/v1/settings/psychology-questions", body, tok)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	rec = do(s, http.MethodGet, "/api/v1/settings/psychology-questions", "", tok)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var got struct {
+		Questions []string `json:"questions"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	require.Equal(t, []string{"Am I calm?", "Am I following my plan?"}, got.Questions)
 }
 
 func TestRSummaryExcludesMissingRisk(t *testing.T) {

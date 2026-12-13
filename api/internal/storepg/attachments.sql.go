@@ -43,6 +43,23 @@ func (q *Queries) DeleteMediaFile(ctx context.Context, arg DeleteMediaFileParams
 	return result.RowsAffected()
 }
 
+const deleteSetupAttachment = `-- name: DeleteSetupAttachment :execrows
+DELETE FROM setup_attachments WHERE id = $1 AND user_id = $2
+`
+
+type DeleteSetupAttachmentParams struct {
+	ID     string `json:"id"`
+	UserID string `json:"user_id"`
+}
+
+func (q *Queries) DeleteSetupAttachment(ctx context.Context, arg DeleteSetupAttachmentParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteSetupAttachment, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getAttachment = `-- name: GetAttachment :one
 SELECT id, user_id, trade_id, filename, content_type, size_bytes, storage_key, created_at FROM trade_attachments WHERE id = $1 AND user_id = $2
 `
@@ -83,6 +100,31 @@ func (q *Queries) GetMediaFile(ctx context.Context, arg GetMediaFileParams) (Med
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
+		&i.Filename,
+		&i.ContentType,
+		&i.SizeBytes,
+		&i.StorageKey,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getSetupAttachment = `-- name: GetSetupAttachment :one
+SELECT id, user_id, setup_id, filename, content_type, size_bytes, storage_key, created_at FROM setup_attachments WHERE id = $1 AND user_id = $2
+`
+
+type GetSetupAttachmentParams struct {
+	ID     string `json:"id"`
+	UserID string `json:"user_id"`
+}
+
+func (q *Queries) GetSetupAttachment(ctx context.Context, arg GetSetupAttachmentParams) (SetupAttachment, error) {
+	row := q.db.QueryRowContext(ctx, getSetupAttachment, arg.ID, arg.UserID)
+	var i SetupAttachment
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.SetupID,
 		&i.Filename,
 		&i.ContentType,
 		&i.SizeBytes,
@@ -167,6 +209,45 @@ func (q *Queries) InsertMediaFile(ctx context.Context, arg InsertMediaFileParams
 	return i, err
 }
 
+const insertSetupAttachment = `-- name: InsertSetupAttachment :one
+INSERT INTO setup_attachments (id, user_id, setup_id, filename, content_type, size_bytes, storage_key)
+VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, user_id, setup_id, filename, content_type, size_bytes, storage_key, created_at
+`
+
+type InsertSetupAttachmentParams struct {
+	ID          string `json:"id"`
+	UserID      string `json:"user_id"`
+	SetupID     string `json:"setup_id"`
+	Filename    string `json:"filename"`
+	ContentType string `json:"content_type"`
+	SizeBytes   int64  `json:"size_bytes"`
+	StorageKey  string `json:"storage_key"`
+}
+
+func (q *Queries) InsertSetupAttachment(ctx context.Context, arg InsertSetupAttachmentParams) (SetupAttachment, error) {
+	row := q.db.QueryRowContext(ctx, insertSetupAttachment,
+		arg.ID,
+		arg.UserID,
+		arg.SetupID,
+		arg.Filename,
+		arg.ContentType,
+		arg.SizeBytes,
+		arg.StorageKey,
+	)
+	var i SetupAttachment
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.SetupID,
+		&i.Filename,
+		&i.ContentType,
+		&i.SizeBytes,
+		&i.StorageKey,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const listAttachmentsForAccount = `-- name: ListAttachmentsForAccount :many
 SELECT a.id, a.user_id, a.trade_id, a.filename, a.content_type, a.size_bytes, a.storage_key, a.created_at FROM trade_attachments a
 INNER JOIN trades t ON t.id = a.trade_id
@@ -233,6 +314,47 @@ func (q *Queries) ListAttachmentsForTrade(ctx context.Context, arg ListAttachmen
 			&i.ID,
 			&i.UserID,
 			&i.TradeID,
+			&i.Filename,
+			&i.ContentType,
+			&i.SizeBytes,
+			&i.StorageKey,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAttachmentsForSetup = `-- name: ListAttachmentsForSetup :many
+SELECT id, user_id, setup_id, filename, content_type, size_bytes, storage_key, created_at FROM setup_attachments WHERE setup_id = $1 AND user_id = $2 ORDER BY created_at
+`
+
+type ListAttachmentsForSetupParams struct {
+	SetupID string `json:"setup_id"`
+	UserID  string `json:"user_id"`
+}
+
+func (q *Queries) ListAttachmentsForSetup(ctx context.Context, arg ListAttachmentsForSetupParams) ([]SetupAttachment, error) {
+	rows, err := q.db.QueryContext(ctx, listAttachmentsForSetup, arg.SetupID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SetupAttachment
+	for rows.Next() {
+		var i SetupAttachment
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.SetupID,
 			&i.Filename,
 			&i.ContentType,
 			&i.SizeBytes,

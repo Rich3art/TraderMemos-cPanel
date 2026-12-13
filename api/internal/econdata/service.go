@@ -26,6 +26,13 @@ func NewService(q store.Querier, provider Provider) *Service {
 	return &Service{Store: q, Provider: provider}
 }
 
+func (s *Service) ProviderName() string {
+	if s == nil || s.Provider == nil {
+		return ""
+	}
+	return s.Provider.Name()
+}
+
 func (s *Service) ttl() time.Duration {
 	if s.TTL > 0 {
 		return s.TTL

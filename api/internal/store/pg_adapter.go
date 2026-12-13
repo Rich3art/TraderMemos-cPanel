@@ -21,7 +21,7 @@ func NewPG(conn *sql.DB) *PG {
 	return NewPGFromDBTX(conn)
 }
 
-// NewPGFromDBTX wraps any Postgres handle — a *sql.DB or an open *sql.Tx.
+// NewPGFromDBTX wraps any Postgres handle � a *sql.DB or an open *sql.Tx.
 func NewPGFromDBTX(db DBTX) *PG {
 	return &PG{q: storepg.New(db), db: db}
 }
@@ -70,6 +70,22 @@ func (p *PG) CreateCoachReview(ctx context.Context, arg CreateCoachReviewParams)
 		return CoachReview{}, err
 	}
 	return CoachReview(v), nil
+}
+
+func (p *PG) CreateFeedback(ctx context.Context, arg CreateFeedbackParams) (Feedback, error) {
+	v, err := p.q.CreateFeedback(ctx, storepg.CreateFeedbackParams(arg))
+	if err != nil {
+		return Feedback{}, err
+	}
+	return Feedback(v), nil
+}
+
+func (p *PG) CreateGetFundedListing(ctx context.Context, arg CreateGetFundedListingParams) (GetFundedListing, error) {
+	v, err := p.q.CreateGetFundedListing(ctx, storepg.CreateGetFundedListingParams(arg))
+	if err != nil {
+		return GetFundedListing{}, err
+	}
+	return GetFundedListing(v), nil
 }
 
 func (p *PG) CreateImportBatch(ctx context.Context, arg CreateImportBatchParams) (ImportBatch, error) {
@@ -144,6 +160,10 @@ func (p *PG) DeleteCashTransaction(ctx context.Context, arg DeleteCashTransactio
 	return p.q.DeleteCashTransaction(ctx, storepg.DeleteCashTransactionParams(arg))
 }
 
+func (p *PG) DeleteChartAnnotationsForEntity(ctx context.Context, arg DeleteChartAnnotationsForEntityParams) error {
+	return p.q.DeleteChartAnnotationsForEntity(ctx, storepg.DeleteChartAnnotationsForEntityParams(arg))
+}
+
 func (p *PG) DeleteCoachReview(ctx context.Context, arg DeleteCoachReviewParams) (int64, error) {
 	return p.q.DeleteCoachReview(ctx, storepg.DeleteCoachReviewParams(arg))
 }
@@ -172,6 +192,10 @@ func (p *PG) DeleteFutureEconomicEvents(ctx context.Context, arg DeleteFutureEco
 	return p.q.DeleteFutureEconomicEvents(ctx, storepg.DeleteFutureEconomicEventsParams(arg))
 }
 
+func (p *PG) DeleteGetFundedListing(ctx context.Context, id string) (int64, error) {
+	return p.q.DeleteGetFundedListing(ctx, id)
+}
+
 func (p *PG) DeleteJournalNote(ctx context.Context, arg DeleteJournalNoteParams) (int64, error) {
 	return p.q.DeleteJournalNote(ctx, storepg.DeleteJournalNoteParams(arg))
 }
@@ -186,6 +210,10 @@ func (p *PG) DeletePropSettings(ctx context.Context, arg DeletePropSettingsParam
 
 func (p *PG) DeleteSetup(ctx context.Context, arg DeleteSetupParams) (int64, error) {
 	return p.q.DeleteSetup(ctx, storepg.DeleteSetupParams(arg))
+}
+
+func (p *PG) DeleteSetupAttachment(ctx context.Context, arg DeleteSetupAttachmentParams) (int64, error) {
+	return p.q.DeleteSetupAttachment(ctx, storepg.DeleteSetupAttachmentParams(arg))
 }
 
 func (p *PG) DeleteTag(ctx context.Context, arg DeleteTagParams) (int64, error) {
@@ -264,12 +292,46 @@ func (p *PG) GetAnnualGoal(ctx context.Context, arg GetAnnualGoalParams) (Annual
 	return AnnualGoal(v), nil
 }
 
+func (p *PG) GetAnalyticsEmailSettings(ctx context.Context, userID string) (AnalyticsEmailSetting, error) {
+	row := p.db.QueryRowContext(ctx, `SELECT user_id, enabled, email, timezone, daily, weekly, monthly, metrics_json, last_daily_sent_for, last_weekly_sent_for, last_monthly_sent_for, updated_at
+FROM analytics_email_settings
+WHERE user_id = $1`, userID)
+	var i AnalyticsEmailSetting
+	err := row.Scan(&i.UserID, &i.Enabled, &i.Email, &i.Timezone, &i.Daily, &i.Weekly, &i.Monthly, &i.MetricsJson, &i.LastDailySentFor, &i.LastWeeklySentFor, &i.LastMonthlySentFor, &i.UpdatedAt)
+	return i, err
+}
+
+func (p *PG) GetDailyJournalReminderSettings(ctx context.Context, userID string) (DailyJournalReminderSetting, error) {
+	row := p.db.QueryRowContext(ctx, `SELECT user_id, enabled, reminder_time, timezone, push_enabled, email_enabled, email, last_sent_for, updated_at
+FROM daily_journal_reminders
+WHERE user_id = $1`, userID)
+	var i DailyJournalReminderSetting
+	err := row.Scan(&i.UserID, &i.Enabled, &i.ReminderTime, &i.Timezone, &i.PushEnabled, &i.EmailEnabled, &i.Email, &i.LastSentFor, &i.UpdatedAt)
+	return i, err
+}
+
 func (p *PG) GetAttachment(ctx context.Context, arg GetAttachmentParams) (TradeAttachment, error) {
 	v, err := p.q.GetAttachment(ctx, storepg.GetAttachmentParams(arg))
 	if err != nil {
 		return TradeAttachment{}, err
 	}
 	return TradeAttachment(v), nil
+}
+
+func (p *PG) GetCashTransactionByImportBatch(ctx context.Context, arg GetCashTransactionByImportBatchParams) (CashTransaction, error) {
+	v, err := p.q.GetCashTransactionByImportBatch(ctx, storepg.GetCashTransactionByImportBatchParams(arg))
+	if err != nil {
+		return CashTransaction{}, err
+	}
+	return CashTransaction(v), nil
+}
+
+func (p *PG) GetChartAnnotation(ctx context.Context, arg GetChartAnnotationParams) (ChartAnnotation, error) {
+	v, err := p.q.GetChartAnnotation(ctx, storepg.GetChartAnnotationParams(arg))
+	if err != nil {
+		return ChartAnnotation{}, err
+	}
+	return ChartAnnotation(v), nil
 }
 
 func (p *PG) GetChecklistTemplate(ctx context.Context, userID string) (ChecklistTemplate, error) {
@@ -280,12 +342,71 @@ func (p *PG) GetChecklistTemplate(ctx context.Context, userID string) (Checklist
 	return ChecklistTemplate(v), nil
 }
 
+func (p *PG) GetPsychologyQuestions(ctx context.Context, userID string) (PsychologyQuestionSetting, error) {
+	v, err := p.q.GetPsychologyQuestions(ctx, userID)
+	if err != nil {
+		return PsychologyQuestionSetting{}, err
+	}
+	return PsychologyQuestionSetting(v), nil
+}
+
 func (p *PG) GetCoachSettings(ctx context.Context) (CoachSetting, error) {
 	v, err := p.q.GetCoachSettings(ctx)
 	if err != nil {
 		return CoachSetting{}, err
 	}
 	return CoachSetting(v), nil
+}
+
+func (p *PG) GetCommercialFeedSettings(ctx context.Context) (CommercialFeedSetting, error) {
+	v, err := p.q.GetCommercialFeedSettings(ctx)
+	if err != nil {
+		return CommercialFeedSetting{}, err
+	}
+	return CommercialFeedSetting{
+		ID:           int64(v.ID),
+		NewsProvider: v.NewsProvider,
+		PaidProvider: v.PaidProvider,
+		ApiBaseUrl:   v.ApiBaseUrl,
+		ApiKey:       v.ApiKey,
+		LicenseNote:  v.LicenseNote,
+		UpdatedAt:    v.UpdatedAt,
+	}, nil
+}
+
+func (p *PG) GetSmtpSettings(ctx context.Context) (SmtpSetting, error) {
+	v, err := p.q.GetSmtpSettings(ctx)
+	if err != nil {
+		return SmtpSetting{}, err
+	}
+	return SmtpSetting{
+		ID:         int64(v.ID),
+		Enabled:    int64(v.Enabled),
+		Host:       v.Host,
+		Port:       int64(v.Port),
+		Encryption: v.Encryption,
+		Username:   v.Username,
+		Password:   v.Password,
+		FromEmail:  v.FromEmail,
+		FromName:   v.FromName,
+		UpdatedAt:  v.UpdatedAt,
+	}, nil
+}
+
+func (p *PG) GetEconomicCalendarAISettings(ctx context.Context) (EconomicCalendarAISetting, error) {
+	v, err := p.q.GetEconomicCalendarAISettings(ctx)
+	if err != nil {
+		return EconomicCalendarAISetting{}, err
+	}
+	return EconomicCalendarAISetting{
+		ID:           int64(v.ID),
+		Enabled:      int64(v.Enabled),
+		BaseUrl:      v.BaseUrl,
+		ApiKey:       v.ApiKey,
+		Model:        v.Model,
+		CustomPrompt: v.CustomPrompt,
+		UpdatedAt:    v.UpdatedAt,
+	}, nil
 }
 
 func (p *PG) GetEconomicEventsLastFetch(ctx context.Context, provider string) (string, error) {
@@ -388,6 +509,14 @@ func (p *PG) GetSetup(ctx context.Context, arg GetSetupParams) (Setup, error) {
 	return Setup(v), nil
 }
 
+func (p *PG) GetSetupAttachment(ctx context.Context, arg GetSetupAttachmentParams) (SetupAttachment, error) {
+	v, err := p.q.GetSetupAttachment(ctx, storepg.GetSetupAttachmentParams(arg))
+	if err != nil {
+		return SetupAttachment{}, err
+	}
+	return SetupAttachment(v), nil
+}
+
 func (p *PG) GetShareLinkByToken(ctx context.Context, token string) (ShareLink, error) {
 	v, err := p.q.GetShareLinkByToken(ctx, token)
 	if err != nil {
@@ -418,6 +547,14 @@ func (p *PG) GetTradeJournal(ctx context.Context, arg GetTradeJournalParams) (Tr
 
 func (p *PG) GetUserByEmail(ctx context.Context, email string) (User, error) {
 	v, err := p.q.GetUserByEmail(ctx, email)
+	if err != nil {
+		return User{}, err
+	}
+	return User(v), nil
+}
+
+func (p *PG) GetUserByGoogleSub(ctx context.Context, googleSub string) (User, error) {
+	v, err := p.q.GetUserByGoogleSub(ctx, googleSub)
 	if err != nil {
 		return User{}, err
 	}
@@ -480,6 +617,14 @@ func (p *PG) InsertMediaFile(ctx context.Context, arg InsertMediaFileParams) (Me
 	return MediaFile(v), nil
 }
 
+func (p *PG) InsertSetupAttachment(ctx context.Context, arg InsertSetupAttachmentParams) (SetupAttachment, error) {
+	v, err := p.q.InsertSetupAttachment(ctx, storepg.InsertSetupAttachmentParams(arg))
+	if err != nil {
+		return SetupAttachment{}, err
+	}
+	return SetupAttachment(v), nil
+}
+
 func (p *PG) InsertTrade(ctx context.Context, arg InsertTradeParams) (Trade, error) {
 	v, err := p.q.InsertTrade(ctx, storepg.InsertTradeParams(arg))
 	if err != nil {
@@ -503,13 +648,20 @@ func (p *PG) LinkTradeExecution(ctx context.Context, arg LinkTradeExecutionParam
 func (p *PG) ListAccessTokenUses(ctx context.Context, arg ListAccessTokenUsesParams) ([]AccessTokenUse, error) {
 	v, err := p.q.ListAccessTokenUses(ctx, storepg.ListAccessTokenUsesParams{
 		TokenID: arg.TokenID,
-		UserID: arg.UserID,
-		Limit: int32(arg.Limit),
+		UserID:  arg.UserID,
+		Limit:   int32(arg.Limit),
 	})
 	if err != nil {
 		return nil, err
 	}
-	return func() []AccessTokenUse { in := v; out := make([]AccessTokenUse, len(in)); for i := range in { out[i] = AccessTokenUse(in[i]) }; return out }(), nil
+	return func() []AccessTokenUse {
+		in := v
+		out := make([]AccessTokenUse, len(in))
+		for i := range in {
+			out[i] = AccessTokenUse(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListAccessTokensByUser(ctx context.Context, userID string) ([]AccessToken, error) {
@@ -517,7 +669,14 @@ func (p *PG) ListAccessTokensByUser(ctx context.Context, userID string) ([]Acces
 	if err != nil {
 		return nil, err
 	}
-	return func() []AccessToken { in := v; out := make([]AccessToken, len(in)); for i := range in { out[i] = AccessToken(in[i]) }; return out }(), nil
+	return func() []AccessToken {
+		in := v
+		out := make([]AccessToken, len(in))
+		for i := range in {
+			out[i] = AccessToken(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListAccounts(ctx context.Context, userID string) ([]Account, error) {
@@ -525,7 +684,14 @@ func (p *PG) ListAccounts(ctx context.Context, userID string) ([]Account, error)
 	if err != nil {
 		return nil, err
 	}
-	return func() []Account { in := v; out := make([]Account, len(in)); for i := range in { out[i] = Account(in[i]) }; return out }(), nil
+	return func() []Account {
+		in := v
+		out := make([]Account, len(in))
+		for i := range in {
+			out[i] = Account(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListAlertChannels(ctx context.Context, userID string) ([]AlertChannel, error) {
@@ -533,18 +699,32 @@ func (p *PG) ListAlertChannels(ctx context.Context, userID string) ([]AlertChann
 	if err != nil {
 		return nil, err
 	}
-	return func() []AlertChannel { in := v; out := make([]AlertChannel, len(in)); for i := range in { out[i] = AlertChannel(in[i]) }; return out }(), nil
+	return func() []AlertChannel {
+		in := v
+		out := make([]AlertChannel, len(in))
+		for i := range in {
+			out[i] = AlertChannel(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListAlertEvents(ctx context.Context, arg ListAlertEventsParams) ([]AlertEvent, error) {
 	v, err := p.q.ListAlertEvents(ctx, storepg.ListAlertEventsParams{
 		UserID: arg.UserID,
-		Limit: int32(arg.Limit),
+		Limit:  int32(arg.Limit),
 	})
 	if err != nil {
 		return nil, err
 	}
-	return func() []AlertEvent { in := v; out := make([]AlertEvent, len(in)); for i := range in { out[i] = AlertEvent(in[i]) }; return out }(), nil
+	return func() []AlertEvent {
+		in := v
+		out := make([]AlertEvent, len(in))
+		for i := range in {
+			out[i] = AlertEvent(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListAttachmentsForAccount(ctx context.Context, arg ListAttachmentsForAccountParams) ([]TradeAttachment, error) {
@@ -552,7 +732,14 @@ func (p *PG) ListAttachmentsForAccount(ctx context.Context, arg ListAttachmentsF
 	if err != nil {
 		return nil, err
 	}
-	return func() []TradeAttachment { in := v; out := make([]TradeAttachment, len(in)); for i := range in { out[i] = TradeAttachment(in[i]) }; return out }(), nil
+	return func() []TradeAttachment {
+		in := v
+		out := make([]TradeAttachment, len(in))
+		for i := range in {
+			out[i] = TradeAttachment(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListAttachmentsForTrade(ctx context.Context, arg ListAttachmentsForTradeParams) ([]TradeAttachment, error) {
@@ -560,7 +747,14 @@ func (p *PG) ListAttachmentsForTrade(ctx context.Context, arg ListAttachmentsFor
 	if err != nil {
 		return nil, err
 	}
-	return func() []TradeAttachment { in := v; out := make([]TradeAttachment, len(in)); for i := range in { out[i] = TradeAttachment(in[i]) }; return out }(), nil
+	return func() []TradeAttachment {
+		in := v
+		out := make([]TradeAttachment, len(in))
+		for i := range in {
+			out[i] = TradeAttachment(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListCashForTrade(ctx context.Context, arg ListCashForTradeParams) ([]CashTransaction, error) {
@@ -568,43 +762,71 @@ func (p *PG) ListCashForTrade(ctx context.Context, arg ListCashForTradeParams) (
 	if err != nil {
 		return nil, err
 	}
-	return func() []CashTransaction { in := v; out := make([]CashTransaction, len(in)); for i := range in { out[i] = CashTransaction(in[i]) }; return out }(), nil
+	return func() []CashTransaction {
+		in := v
+		out := make([]CashTransaction, len(in))
+		for i := range in {
+			out[i] = CashTransaction(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListCashTransactions(ctx context.Context, arg ListCashTransactionsParams) ([]CashTransaction, error) {
 	v, err := p.q.ListCashTransactions(ctx, storepg.ListCashTransactionsParams{
-		UserID: arg.UserID,
+		UserID:    arg.UserID,
 		AccountID: ifaceToNullString(arg.AccountID),
 	})
 	if err != nil {
 		return nil, err
 	}
-	return func() []CashTransaction { in := v; out := make([]CashTransaction, len(in)); for i := range in { out[i] = CashTransaction(in[i]) }; return out }(), nil
+	return func() []CashTransaction {
+		in := v
+		out := make([]CashTransaction, len(in))
+		for i := range in {
+			out[i] = CashTransaction(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListClosedTrades(ctx context.Context, arg ListClosedTradesParams) ([]Trade, error) {
 	v, err := p.q.ListClosedTrades(ctx, storepg.ListClosedTradesParams{
-		UserID: arg.UserID,
+		UserID:    arg.UserID,
 		AccountID: ifaceToNullString(arg.AccountID),
-		From: ifaceToNullTime(arg.From),
-		To: ifaceToNullTime(arg.To),
+		From:      ifaceToNullTime(arg.From),
+		To:        ifaceToNullTime(arg.To),
 	})
 	if err != nil {
 		return nil, err
 	}
-	return func() []Trade { in := v; out := make([]Trade, len(in)); for i := range in { out[i] = Trade(in[i]) }; return out }(), nil
+	return func() []Trade {
+		in := v
+		out := make([]Trade, len(in))
+		for i := range in {
+			out[i] = Trade(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListCoachReviews(ctx context.Context, arg ListCoachReviewsParams) ([]CoachReview, error) {
 	v, err := p.q.ListCoachReviews(ctx, storepg.ListCoachReviewsParams{
-		UserID: arg.UserID,
+		UserID:  arg.UserID,
 		TradeID: arg.TradeID,
-		Limit: int32(arg.Limit),
+		Limit:   int32(arg.Limit),
 	})
 	if err != nil {
 		return nil, err
 	}
-	return func() []CoachReview { in := v; out := make([]CoachReview, len(in)); for i := range in { out[i] = CoachReview(in[i]) }; return out }(), nil
+	return func() []CoachReview {
+		in := v
+		out := make([]CoachReview, len(in))
+		for i := range in {
+			out[i] = CoachReview(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListEconomicEvents(ctx context.Context, arg ListEconomicEventsParams) ([]EconomicEvent, error) {
@@ -612,7 +834,14 @@ func (p *PG) ListEconomicEvents(ctx context.Context, arg ListEconomicEventsParam
 	if err != nil {
 		return nil, err
 	}
-	return func() []EconomicEvent { in := v; out := make([]EconomicEvent, len(in)); for i := range in { out[i] = EconomicEvent(in[i]) }; return out }(), nil
+	return func() []EconomicEvent {
+		in := v
+		out := make([]EconomicEvent, len(in))
+		for i := range in {
+			out[i] = EconomicEvent(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListEnabledAlertChannels(ctx context.Context, userID string) ([]AlertChannel, error) {
@@ -620,7 +849,14 @@ func (p *PG) ListEnabledAlertChannels(ctx context.Context, userID string) ([]Ale
 	if err != nil {
 		return nil, err
 	}
-	return func() []AlertChannel { in := v; out := make([]AlertChannel, len(in)); for i := range in { out[i] = AlertChannel(in[i]) }; return out }(), nil
+	return func() []AlertChannel {
+		in := v
+		out := make([]AlertChannel, len(in))
+		for i := range in {
+			out[i] = AlertChannel(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListEnabledAlertSettings(ctx context.Context) ([]AlertSetting, error) {
@@ -628,7 +864,66 @@ func (p *PG) ListEnabledAlertSettings(ctx context.Context) ([]AlertSetting, erro
 	if err != nil {
 		return nil, err
 	}
-	return func() []AlertSetting { in := v; out := make([]AlertSetting, len(in)); for i := range in { out[i] = AlertSetting(in[i]) }; return out }(), nil
+	return func() []AlertSetting {
+		in := v
+		out := make([]AlertSetting, len(in))
+		for i := range in {
+			out[i] = AlertSetting(in[i])
+		}
+		return out
+	}(), nil
+}
+
+func (p *PG) ListEnabledAnalyticsEmailSettings(ctx context.Context) ([]AnalyticsEmailSetting, error) {
+	rows, err := p.db.QueryContext(ctx, `SELECT user_id, enabled, email, timezone, daily, weekly, monthly, metrics_json, last_daily_sent_for, last_weekly_sent_for, last_monthly_sent_for, updated_at
+FROM analytics_email_settings
+WHERE enabled = 1 AND email <> '' AND (daily = 1 OR weekly = 1 OR monthly = 1)
+ORDER BY user_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AnalyticsEmailSetting{}
+	for rows.Next() {
+		var i AnalyticsEmailSetting
+		if err := rows.Scan(&i.UserID, &i.Enabled, &i.Email, &i.Timezone, &i.Daily, &i.Weekly, &i.Monthly, &i.MetricsJson, &i.LastDailySentFor, &i.LastWeeklySentFor, &i.LastMonthlySentFor, &i.UpdatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	return items, rows.Err()
+}
+
+func (p *PG) ListEnabledDailyJournalReminders(ctx context.Context) ([]DailyJournalReminderSetting, error) {
+	rows, err := p.db.QueryContext(ctx, `SELECT user_id, enabled, reminder_time, timezone, push_enabled, email_enabled, email, last_sent_for, updated_at
+FROM daily_journal_reminders
+WHERE enabled = 1 AND (push_enabled = 1 OR (email_enabled = 1 AND email <> ''))
+ORDER BY user_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DailyJournalReminderSetting{}
+	for rows.Next() {
+		var i DailyJournalReminderSetting
+		if err := rows.Scan(&i.UserID, &i.Enabled, &i.ReminderTime, &i.Timezone, &i.PushEnabled, &i.EmailEnabled, &i.Email, &i.LastSentFor, &i.UpdatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	return items, rows.Err()
+}
+
+func (p *PG) ListEmailTemplates(ctx context.Context) ([]EmailTemplate, error) {
+	v, err := p.q.ListEmailTemplates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]EmailTemplate, len(v))
+	for i := range v {
+		out[i] = EmailTemplate(v[i])
+	}
+	return out, nil
 }
 
 func (p *PG) ListEnabledFlexSyncSettings(ctx context.Context) ([]FlexSyncSetting, error) {
@@ -636,7 +931,14 @@ func (p *PG) ListEnabledFlexSyncSettings(ctx context.Context) ([]FlexSyncSetting
 	if err != nil {
 		return nil, err
 	}
-	return func() []FlexSyncSetting { in := v; out := make([]FlexSyncSetting, len(in)); for i := range in { out[i] = FlexSyncSetting(in[i]) }; return out }(), nil
+	return func() []FlexSyncSetting {
+		in := v
+		out := make([]FlexSyncSetting, len(in))
+		for i := range in {
+			out[i] = FlexSyncSetting(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListExecutionsForAccount(ctx context.Context, arg ListExecutionsForAccountParams) ([]Execution, error) {
@@ -644,7 +946,14 @@ func (p *PG) ListExecutionsForAccount(ctx context.Context, arg ListExecutionsFor
 	if err != nil {
 		return nil, err
 	}
-	return func() []Execution { in := v; out := make([]Execution, len(in)); for i := range in { out[i] = Execution(in[i]) }; return out }(), nil
+	return func() []Execution {
+		in := v
+		out := make([]Execution, len(in))
+		for i := range in {
+			out[i] = Execution(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListExecutionsForTrade(ctx context.Context, tradeID string) ([]Execution, error) {
@@ -652,7 +961,53 @@ func (p *PG) ListExecutionsForTrade(ctx context.Context, tradeID string) ([]Exec
 	if err != nil {
 		return nil, err
 	}
-	return func() []Execution { in := v; out := make([]Execution, len(in)); for i := range in { out[i] = Execution(in[i]) }; return out }(), nil
+	return func() []Execution {
+		in := v
+		out := make([]Execution, len(in))
+		for i := range in {
+			out[i] = Execution(in[i])
+		}
+		return out
+	}(), nil
+}
+
+func (p *PG) ListFeedbackByUser(ctx context.Context, userID string) ([]Feedback, error) {
+	v, err := p.q.ListFeedbackByUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return func() []Feedback {
+		in := v
+		out := make([]Feedback, len(in))
+		for i := range in {
+			out[i] = Feedback(in[i])
+		}
+		return out
+	}(), nil
+}
+
+func (p *PG) ListAllGetFundedListings(ctx context.Context) ([]GetFundedListing, error) {
+	v, err := p.q.ListAllGetFundedListings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]GetFundedListing, len(v))
+	for i := range v {
+		out[i] = GetFundedListing(v[i])
+	}
+	return out, nil
+}
+
+func (p *PG) ListPublishedGetFundedListings(ctx context.Context) ([]GetFundedListing, error) {
+	v, err := p.q.ListPublishedGetFundedListings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]GetFundedListing, len(v))
+	for i := range v {
+		out[i] = GetFundedListing(v[i])
+	}
+	return out, nil
 }
 
 func (p *PG) ListFlexSyncSettingsForUser(ctx context.Context, userID string) ([]ListFlexSyncSettingsForUserRow, error) {
@@ -660,7 +1015,14 @@ func (p *PG) ListFlexSyncSettingsForUser(ctx context.Context, userID string) ([]
 	if err != nil {
 		return nil, err
 	}
-	return func() []ListFlexSyncSettingsForUserRow { in := v; out := make([]ListFlexSyncSettingsForUserRow, len(in)); for i := range in { out[i] = ListFlexSyncSettingsForUserRow(in[i]) }; return out }(), nil
+	return func() []ListFlexSyncSettingsForUserRow {
+		in := v
+		out := make([]ListFlexSyncSettingsForUserRow, len(in))
+		for i := range in {
+			out[i] = ListFlexSyncSettingsForUserRow(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListImportBatches(ctx context.Context, userID string) ([]ImportBatch, error) {
@@ -668,19 +1030,40 @@ func (p *PG) ListImportBatches(ctx context.Context, userID string) ([]ImportBatc
 	if err != nil {
 		return nil, err
 	}
-	return func() []ImportBatch { in := v; out := make([]ImportBatch, len(in)); for i := range in { out[i] = ImportBatch(in[i]) }; return out }(), nil
+	return func() []ImportBatch {
+		in := v
+		out := make([]ImportBatch, len(in))
+		for i := range in {
+			out[i] = ImportBatch(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListJournalNotes(ctx context.Context, arg ListJournalNotesParams) ([]JournalNote, error) {
 	v, err := p.q.ListJournalNotes(ctx, storepg.ListJournalNotesParams{
-		UserID: arg.UserID,
+		UserID:   arg.UserID,
 		FromDate: ifaceToNullString(arg.FromDate),
-		ToDate: ifaceToNullString(arg.ToDate),
+		ToDate:   ifaceToNullString(arg.ToDate),
 	})
 	if err != nil {
 		return nil, err
 	}
-	return func() []JournalNote { in := v; out := make([]JournalNote, len(in)); for i := range in { out[i] = JournalNote(in[i]) }; return out }(), nil
+	return func() []JournalNote {
+		in := v
+		out := make([]JournalNote, len(in))
+		for i := range in {
+			out[i] = JournalNote(in[i])
+		}
+		return out
+	}(), nil
+}
+
+func (p *PG) JournalDailyLogExists(ctx context.Context, arg JournalDailyLogExistsParams) (int64, error) {
+	row := p.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM journal_notes WHERE user_id = $1 AND note_type = 'daily_log' AND LEFT(occurred_at, 10) = $2`, arg.UserID, arg.DayKey)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 func (p *PG) ListJournalRisks(ctx context.Context, userID string) ([]ListJournalRisksRow, error) {
@@ -688,7 +1071,14 @@ func (p *PG) ListJournalRisks(ctx context.Context, userID string) ([]ListJournal
 	if err != nil {
 		return nil, err
 	}
-	return func() []ListJournalRisksRow { in := v; out := make([]ListJournalRisksRow, len(in)); for i := range in { out[i] = ListJournalRisksRow(in[i]) }; return out }(), nil
+	return func() []ListJournalRisksRow {
+		in := v
+		out := make([]ListJournalRisksRow, len(in))
+		for i := range in {
+			out[i] = ListJournalRisksRow(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListMediaFilesForUser(ctx context.Context, userID string) ([]MediaFile, error) {
@@ -696,7 +1086,29 @@ func (p *PG) ListMediaFilesForUser(ctx context.Context, userID string) ([]MediaF
 	if err != nil {
 		return nil, err
 	}
-	return func() []MediaFile { in := v; out := make([]MediaFile, len(in)); for i := range in { out[i] = MediaFile(in[i]) }; return out }(), nil
+	return func() []MediaFile {
+		in := v
+		out := make([]MediaFile, len(in))
+		for i := range in {
+			out[i] = MediaFile(in[i])
+		}
+		return out
+	}(), nil
+}
+
+func (p *PG) ListAttachmentsForSetup(ctx context.Context, arg ListAttachmentsForSetupParams) ([]SetupAttachment, error) {
+	v, err := p.q.ListAttachmentsForSetup(ctx, storepg.ListAttachmentsForSetupParams(arg))
+	if err != nil {
+		return nil, err
+	}
+	return func() []SetupAttachment {
+		in := v
+		out := make([]SetupAttachment, len(in))
+		for i := range in {
+			out[i] = SetupAttachment(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListOptionExecutionDetailsForUser(ctx context.Context, userID string) ([]ListOptionExecutionDetailsForUserRow, error) {
@@ -704,7 +1116,14 @@ func (p *PG) ListOptionExecutionDetailsForUser(ctx context.Context, userID strin
 	if err != nil {
 		return nil, err
 	}
-	return func() []ListOptionExecutionDetailsForUserRow { in := v; out := make([]ListOptionExecutionDetailsForUserRow, len(in)); for i := range in { out[i] = ListOptionExecutionDetailsForUserRow(in[i]) }; return out }(), nil
+	return func() []ListOptionExecutionDetailsForUserRow {
+		in := v
+		out := make([]ListOptionExecutionDetailsForUserRow, len(in))
+		for i := range in {
+			out[i] = ListOptionExecutionDetailsForUserRow(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListOptionExecutions(ctx context.Context) ([]Execution, error) {
@@ -712,7 +1131,14 @@ func (p *PG) ListOptionExecutions(ctx context.Context) ([]Execution, error) {
 	if err != nil {
 		return nil, err
 	}
-	return func() []Execution { in := v; out := make([]Execution, len(in)); for i := range in { out[i] = Execution(in[i]) }; return out }(), nil
+	return func() []Execution {
+		in := v
+		out := make([]Execution, len(in))
+		for i := range in {
+			out[i] = Execution(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListPropSettingsForUser(ctx context.Context, userID string) ([]PropSetting, error) {
@@ -720,7 +1146,14 @@ func (p *PG) ListPropSettingsForUser(ctx context.Context, userID string) ([]Prop
 	if err != nil {
 		return nil, err
 	}
-	return func() []PropSetting { in := v; out := make([]PropSetting, len(in)); for i := range in { out[i] = PropSetting(in[i]) }; return out }(), nil
+	return func() []PropSetting {
+		in := v
+		out := make([]PropSetting, len(in))
+		for i := range in {
+			out[i] = PropSetting(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListSetups(ctx context.Context, userID string) ([]Setup, error) {
@@ -728,7 +1161,14 @@ func (p *PG) ListSetups(ctx context.Context, userID string) ([]Setup, error) {
 	if err != nil {
 		return nil, err
 	}
-	return func() []Setup { in := v; out := make([]Setup, len(in)); for i := range in { out[i] = Setup(in[i]) }; return out }(), nil
+	return func() []Setup {
+		in := v
+		out := make([]Setup, len(in))
+		for i := range in {
+			out[i] = Setup(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListSetupsForTrade(ctx context.Context, tradeID string) ([]Setup, error) {
@@ -736,7 +1176,14 @@ func (p *PG) ListSetupsForTrade(ctx context.Context, tradeID string) ([]Setup, e
 	if err != nil {
 		return nil, err
 	}
-	return func() []Setup { in := v; out := make([]Setup, len(in)); for i := range in { out[i] = Setup(in[i]) }; return out }(), nil
+	return func() []Setup {
+		in := v
+		out := make([]Setup, len(in))
+		for i := range in {
+			out[i] = Setup(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListShareLinksByUser(ctx context.Context, userID string) ([]ShareLink, error) {
@@ -744,7 +1191,14 @@ func (p *PG) ListShareLinksByUser(ctx context.Context, userID string) ([]ShareLi
 	if err != nil {
 		return nil, err
 	}
-	return func() []ShareLink { in := v; out := make([]ShareLink, len(in)); for i := range in { out[i] = ShareLink(in[i]) }; return out }(), nil
+	return func() []ShareLink {
+		in := v
+		out := make([]ShareLink, len(in))
+		for i := range in {
+			out[i] = ShareLink(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListTags(ctx context.Context, userID string) ([]Tag, error) {
@@ -752,7 +1206,14 @@ func (p *PG) ListTags(ctx context.Context, userID string) ([]Tag, error) {
 	if err != nil {
 		return nil, err
 	}
-	return func() []Tag { in := v; out := make([]Tag, len(in)); for i := range in { out[i] = Tag(in[i]) }; return out }(), nil
+	return func() []Tag {
+		in := v
+		out := make([]Tag, len(in))
+		for i := range in {
+			out[i] = Tag(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListTagsForTrade(ctx context.Context, tradeID string) ([]Tag, error) {
@@ -760,7 +1221,14 @@ func (p *PG) ListTagsForTrade(ctx context.Context, tradeID string) ([]Tag, error
 	if err != nil {
 		return nil, err
 	}
-	return func() []Tag { in := v; out := make([]Tag, len(in)); for i := range in { out[i] = Tag(in[i]) }; return out }(), nil
+	return func() []Tag {
+		in := v
+		out := make([]Tag, len(in))
+		for i := range in {
+			out[i] = Tag(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListTradeJournalsForUser(ctx context.Context, userID string) ([]TradeJournal, error) {
@@ -768,7 +1236,14 @@ func (p *PG) ListTradeJournalsForUser(ctx context.Context, userID string) ([]Tra
 	if err != nil {
 		return nil, err
 	}
-	return func() []TradeJournal { in := v; out := make([]TradeJournal, len(in)); for i := range in { out[i] = TradeJournal(in[i]) }; return out }(), nil
+	return func() []TradeJournal {
+		in := v
+		out := make([]TradeJournal, len(in))
+		for i := range in {
+			out[i] = TradeJournal(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListTradeTagsForUser(ctx context.Context, userID string) ([]ListTradeTagsForUserRow, error) {
@@ -776,31 +1251,52 @@ func (p *PG) ListTradeTagsForUser(ctx context.Context, userID string) ([]ListTra
 	if err != nil {
 		return nil, err
 	}
-	return func() []ListTradeTagsForUserRow { in := v; out := make([]ListTradeTagsForUserRow, len(in)); for i := range in { out[i] = ListTradeTagsForUserRow(in[i]) }; return out }(), nil
+	return func() []ListTradeTagsForUserRow {
+		in := v
+		out := make([]ListTradeTagsForUserRow, len(in))
+		for i := range in {
+			out[i] = ListTradeTagsForUserRow(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListTrades(ctx context.Context, arg ListTradesParams) ([]Trade, error) {
 	v, err := p.q.ListTrades(ctx, storepg.ListTradesParams{
-		UserID: arg.UserID,
+		UserID:    arg.UserID,
 		AccountID: ifaceToNullString(arg.AccountID),
-		Status: ifaceToNullString(arg.Status),
+		Status:    ifaceToNullString(arg.Status),
 	})
 	if err != nil {
 		return nil, err
 	}
-	return func() []Trade { in := v; out := make([]Trade, len(in)); for i := range in { out[i] = Trade(in[i]) }; return out }(), nil
+	return func() []Trade {
+		in := v
+		out := make([]Trade, len(in))
+		for i := range in {
+			out[i] = Trade(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListTradesMissingExcursion(ctx context.Context, arg ListTradesMissingExcursionParams) ([]Trade, error) {
 	v, err := p.q.ListTradesMissingExcursion(ctx, storepg.ListTradesMissingExcursionParams{
 		PostCutoff: arg.PostCutoff,
-		PostFloor: arg.PostFloor,
-		RowLimit: int32(arg.RowLimit),
+		PostFloor:  arg.PostFloor,
+		RowLimit:   int32(arg.RowLimit),
 	})
 	if err != nil {
 		return nil, err
 	}
-	return func() []Trade { in := v; out := make([]Trade, len(in)); for i := range in { out[i] = Trade(in[i]) }; return out }(), nil
+	return func() []Trade {
+		in := v
+		out := make([]Trade, len(in))
+		for i := range in {
+			out[i] = Trade(in[i])
+		}
+		return out
+	}(), nil
 }
 
 func (p *PG) ListUsers(ctx context.Context) ([]User, error) {
@@ -808,14 +1304,37 @@ func (p *PG) ListUsers(ctx context.Context) ([]User, error) {
 	if err != nil {
 		return nil, err
 	}
-	return func() []User { in := v; out := make([]User, len(in)); for i := range in { out[i] = User(in[i]) }; return out }(), nil
+	return func() []User {
+		in := v
+		out := make([]User, len(in))
+		for i := range in {
+			out[i] = User(in[i])
+		}
+		return out
+	}(), nil
+}
+
+func (p *PG) LinkUserGoogleSub(ctx context.Context, arg LinkUserGoogleSubParams) (User, error) {
+	v, err := p.q.LinkUserGoogleSub(ctx, storepg.LinkUserGoogleSubParams(arg))
+	if err != nil {
+		return User{}, err
+	}
+	return User(v), nil
+}
+
+func (p *PG) MarkUserEmailVerified(ctx context.Context, id string) (User, error) {
+	v, err := p.q.MarkUserEmailVerified(ctx, id)
+	if err != nil {
+		return User{}, err
+	}
+	return User(v), nil
 }
 
 func (p *PG) PruneAccessTokenUses(ctx context.Context, arg PruneAccessTokenUsesParams) error {
 	return p.q.PruneAccessTokenUses(ctx, storepg.PruneAccessTokenUsesParams{
-		TokenID: arg.TokenID,
+		TokenID:   arg.TokenID,
 		TokenID_2: arg.TokenID_2,
-		Limit: int32(arg.Limit),
+		Limit:     int32(arg.Limit),
 	})
 }
 
@@ -887,12 +1406,24 @@ func (p *PG) UpdateExecution(ctx context.Context, arg UpdateExecutionParams) (in
 	return p.q.UpdateExecution(ctx, storepg.UpdateExecutionParams(arg))
 }
 
+func (p *PG) UpdateExecutionDetails(ctx context.Context, arg UpdateExecutionDetailsParams) (int64, error) {
+	return p.q.UpdateExecutionDetails(ctx, storepg.UpdateExecutionDetailsParams(arg))
+}
+
 func (p *PG) UpdateExecutionContract(ctx context.Context, arg UpdateExecutionContractParams) error {
 	return p.q.UpdateExecutionContract(ctx, storepg.UpdateExecutionContractParams(arg))
 }
 
 func (p *PG) UpdateFlexSyncStatus(ctx context.Context, arg UpdateFlexSyncStatusParams) error {
 	return p.q.UpdateFlexSyncStatus(ctx, storepg.UpdateFlexSyncStatusParams(arg))
+}
+
+func (p *PG) UpdateGetFundedListing(ctx context.Context, arg UpdateGetFundedListingParams) (GetFundedListing, error) {
+	v, err := p.q.UpdateGetFundedListing(ctx, storepg.UpdateGetFundedListingParams(arg))
+	if err != nil {
+		return GetFundedListing{}, err
+	}
+	return GetFundedListing(v), nil
 }
 
 func (p *PG) UpdateJournalNote(ctx context.Context, arg UpdateJournalNoteParams) (JournalNote, error) {
@@ -955,6 +1486,51 @@ func (p *PG) UpsertAnnualGoal(ctx context.Context, arg UpsertAnnualGoalParams) (
 	return AnnualGoal(v), nil
 }
 
+func (p *PG) UpsertAnalyticsEmailSettings(ctx context.Context, arg UpsertAnalyticsEmailSettingsParams) (AnalyticsEmailSetting, error) {
+	row := p.db.QueryRowContext(ctx, `INSERT INTO analytics_email_settings (user_id, enabled, email, timezone, daily, weekly, monthly, metrics_json, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+ON CONFLICT(user_id) DO UPDATE SET
+  enabled = excluded.enabled,
+  email = excluded.email,
+  timezone = excluded.timezone,
+  daily = excluded.daily,
+  weekly = excluded.weekly,
+  monthly = excluded.monthly,
+  metrics_json = excluded.metrics_json,
+  updated_at = NOW()
+RETURNING user_id, enabled, email, timezone, daily, weekly, monthly, metrics_json, last_daily_sent_for, last_weekly_sent_for, last_monthly_sent_for, updated_at`,
+		arg.UserID, arg.Enabled, arg.Email, arg.Timezone, arg.Daily, arg.Weekly, arg.Monthly, arg.MetricsJson)
+	var i AnalyticsEmailSetting
+	err := row.Scan(&i.UserID, &i.Enabled, &i.Email, &i.Timezone, &i.Daily, &i.Weekly, &i.Monthly, &i.MetricsJson, &i.LastDailySentFor, &i.LastWeeklySentFor, &i.LastMonthlySentFor, &i.UpdatedAt)
+	return i, err
+}
+
+func (p *PG) UpsertDailyJournalReminderSettings(ctx context.Context, arg UpsertDailyJournalReminderSettingsParams) (DailyJournalReminderSetting, error) {
+	row := p.db.QueryRowContext(ctx, `INSERT INTO daily_journal_reminders (user_id, enabled, reminder_time, timezone, push_enabled, email_enabled, email, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+ON CONFLICT(user_id) DO UPDATE SET
+  enabled = excluded.enabled,
+  reminder_time = excluded.reminder_time,
+  timezone = excluded.timezone,
+  push_enabled = excluded.push_enabled,
+  email_enabled = excluded.email_enabled,
+  email = excluded.email,
+  updated_at = NOW()
+RETURNING user_id, enabled, reminder_time, timezone, push_enabled, email_enabled, email, last_sent_for, updated_at`,
+		arg.UserID, arg.Enabled, arg.ReminderTime, arg.Timezone, arg.PushEnabled, arg.EmailEnabled, arg.Email)
+	var i DailyJournalReminderSetting
+	err := row.Scan(&i.UserID, &i.Enabled, &i.ReminderTime, &i.Timezone, &i.PushEnabled, &i.EmailEnabled, &i.Email, &i.LastSentFor, &i.UpdatedAt)
+	return i, err
+}
+
+func (p *PG) UpsertChartAnnotation(ctx context.Context, arg UpsertChartAnnotationParams) (ChartAnnotation, error) {
+	v, err := p.q.UpsertChartAnnotation(ctx, storepg.UpsertChartAnnotationParams(arg))
+	if err != nil {
+		return ChartAnnotation{}, err
+	}
+	return ChartAnnotation(v), nil
+}
+
 func (p *PG) UpsertChecklistTemplate(ctx context.Context, arg UpsertChecklistTemplateParams) (ChecklistTemplate, error) {
 	v, err := p.q.UpsertChecklistTemplate(ctx, storepg.UpsertChecklistTemplateParams(arg))
 	if err != nil {
@@ -963,12 +1539,117 @@ func (p *PG) UpsertChecklistTemplate(ctx context.Context, arg UpsertChecklistTem
 	return ChecklistTemplate(v), nil
 }
 
+func (p *PG) UpsertPsychologyQuestions(ctx context.Context, arg UpsertPsychologyQuestionsParams) (PsychologyQuestionSetting, error) {
+	v, err := p.q.UpsertPsychologyQuestions(ctx, storepg.UpsertPsychologyQuestionsParams(arg))
+	if err != nil {
+		return PsychologyQuestionSetting{}, err
+	}
+	return PsychologyQuestionSetting(v), nil
+}
+
 func (p *PG) UpsertCoachSettings(ctx context.Context, arg UpsertCoachSettingsParams) (CoachSetting, error) {
 	v, err := p.q.UpsertCoachSettings(ctx, storepg.UpsertCoachSettingsParams(arg))
 	if err != nil {
 		return CoachSetting{}, err
 	}
 	return CoachSetting(v), nil
+}
+
+func (p *PG) UpsertEconomicCalendarAISettings(ctx context.Context, arg UpsertEconomicCalendarAISettingsParams) (EconomicCalendarAISetting, error) {
+	v, err := p.q.UpsertEconomicCalendarAISettings(ctx, storepg.UpsertEconomicCalendarAISettingsParams{
+		Enabled:      int32(arg.Enabled),
+		BaseUrl:      arg.BaseUrl,
+		ApiKey:       arg.ApiKey,
+		Model:        arg.Model,
+		CustomPrompt: arg.CustomPrompt,
+	})
+	if err != nil {
+		return EconomicCalendarAISetting{}, err
+	}
+	return EconomicCalendarAISetting{
+		ID:           int64(v.ID),
+		Enabled:      int64(v.Enabled),
+		BaseUrl:      v.BaseUrl,
+		ApiKey:       v.ApiKey,
+		Model:        v.Model,
+		CustomPrompt: v.CustomPrompt,
+		UpdatedAt:    v.UpdatedAt,
+	}, nil
+}
+
+func (p *PG) UpsertCommercialFeedSettings(ctx context.Context, arg UpsertCommercialFeedSettingsParams) (CommercialFeedSetting, error) {
+	v, err := p.q.UpsertCommercialFeedSettings(ctx, storepg.UpsertCommercialFeedSettingsParams{
+		NewsProvider: arg.NewsProvider,
+		PaidProvider: arg.PaidProvider,
+		ApiBaseUrl:   arg.ApiBaseUrl,
+		ApiKey:       arg.ApiKey,
+		LicenseNote:  arg.LicenseNote,
+	})
+	if err != nil {
+		return CommercialFeedSetting{}, err
+	}
+	return CommercialFeedSetting{
+		ID:           int64(v.ID),
+		NewsProvider: v.NewsProvider,
+		PaidProvider: v.PaidProvider,
+		ApiBaseUrl:   v.ApiBaseUrl,
+		ApiKey:       v.ApiKey,
+		LicenseNote:  v.LicenseNote,
+		UpdatedAt:    v.UpdatedAt,
+	}, nil
+}
+
+func (p *PG) UpsertEmailTemplate(ctx context.Context, arg UpsertEmailTemplateParams) (EmailTemplate, error) {
+	v, err := p.q.UpsertEmailTemplate(ctx, storepg.UpsertEmailTemplateParams(arg))
+	if err != nil {
+		return EmailTemplate{}, err
+	}
+	return EmailTemplate(v), nil
+}
+
+func (p *PG) UpsertSmtpSettings(ctx context.Context, arg UpsertSmtpSettingsParams) (SmtpSetting, error) {
+	v, err := p.q.UpsertSmtpSettings(ctx, storepg.UpsertSmtpSettingsParams{
+		Enabled:    int32(arg.Enabled),
+		Host:       arg.Host,
+		Port:       int32(arg.Port),
+		Encryption: arg.Encryption,
+		Username:   arg.Username,
+		Password:   arg.Password,
+		FromEmail:  arg.FromEmail,
+		FromName:   arg.FromName,
+	})
+	if err != nil {
+		return SmtpSetting{}, err
+	}
+	return SmtpSetting{
+		ID:         int64(v.ID),
+		Enabled:    int64(v.Enabled),
+		Host:       v.Host,
+		Port:       int64(v.Port),
+		Encryption: v.Encryption,
+		Username:   v.Username,
+		Password:   v.Password,
+		FromEmail:  v.FromEmail,
+		FromName:   v.FromName,
+		UpdatedAt:  v.UpdatedAt,
+	}, nil
+}
+
+func (p *PG) UpdateAnalyticsEmailLastSent(ctx context.Context, arg UpdateAnalyticsEmailLastSentParams) error {
+	column := "last_daily_sent_for"
+	switch arg.Frequency {
+	case "weekly":
+		column = "last_weekly_sent_for"
+	case "monthly":
+		column = "last_monthly_sent_for"
+	}
+	_, err := p.db.ExecContext(ctx, "UPDATE analytics_email_settings SET "+column+" = $1, updated_at = NOW() WHERE user_id = $2", arg.PeriodKey, arg.UserID)
+	return err
+}
+
+func (p *PG) UpdateDailyJournalReminderLastSent(ctx context.Context, arg UpdateDailyJournalReminderLastSentParams) error {
+	_, err := p.db.ExecContext(ctx, `UPDATE daily_journal_reminders SET last_sent_for = $1, updated_at = NOW() WHERE user_id = $2`, arg.DayKey, arg.UserID)
+	return err
 }
 
 func (p *PG) UpsertEconomicEvent(ctx context.Context, arg UpsertEconomicEventParams) error {

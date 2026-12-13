@@ -33,14 +33,21 @@ export function SettingsPageHeader({
 export type SettingsSectionId =
   | "profile"
   | "users"
+  | "roles"
   | "accounts"
   | "rules"
   | "journal"
   | "ai"
   | "general"
+  | "branding"
   | "shortcuts"
   | "api"
+  | "commercial-feed"
+  | "email"
+  | "payment-gateways"
+  | "subscriptions"
   | "sharing"
+  | "privacy"
   | "about";
 
 export function SettingsShell({ nav, children }: { nav: ReactNode; children: ReactNode }) {

@@ -20,7 +20,6 @@ function normCurrency(c?: string): string {
   return c?.trim().toUpperCase() ?? "";
 }
 
-/** Menu row: account name, then its ledger currency (or the account count) as a quiet hint. */
 function AccountMenuItem({
   checked,
   disabled,
@@ -72,14 +71,18 @@ export function AccountNavPopover({ variant = "rail" }: { variant?: "rail" | "he
     ? `${items.length} ${items.length === 1 ? "account" : "accounts"}`
     : undefined;
 
-  // Portfolio selections must share one base currency — mixed sums are
-  // meaningless and the API rejects them — so incompatible rows are disabled.
   const scopeCurrency = selected.length
     ? normCurrency(items.find((a) => a.id === selected[0])?.base_currency)
     : "";
 
   const toggleAccount = (id: string) => {
-    const next = selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id];
+    const isSelected = selected.includes(id);
+    if (!isSelected && selected.length === 1) {
+      setAccounts([id]);
+      setOpen(false);
+      return;
+    }
+    const next = isSelected ? selected.filter((x) => x !== id) : [...selected, id];
     setAccounts(next);
   };
 
@@ -135,6 +138,7 @@ export function AccountNavPopover({ variant = "rail" }: { variant?: "rail" | "he
                   key={account.id}
                   checked={isSelected}
                   disabled={incompatible}
+                  closeOnClick={!isSelected && selected.length === 1}
                   onCheckedChange={() => toggleAccount(account.id)}
                   label={account.name}
                   hint={currency || undefined}
@@ -143,7 +147,6 @@ export function AccountNavPopover({ variant = "rail" }: { variant?: "rail" | "he
             })}
           </MenuGroup>
         )}
-        {/* Hairline, not spacing: without it the action reads as another account row. */}
         <MenuSeparator />
         <MenuItem onClick={signOut}>
           <LogOut aria-hidden />

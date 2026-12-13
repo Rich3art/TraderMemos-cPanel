@@ -90,6 +90,7 @@ export function defaultCashFormValues(accountId = ""): CashFormValues {
 export type RiskFormValues = {
   maxRisk: string;
   maxDaily: string;
+  maxDailyDrawdown: string;
   maxOpen: string;
   riskPct: string;
 };
@@ -117,6 +118,13 @@ export const RISK_RULE_DEFS: readonly RiskRuleDef[] = [
     key: "max_daily_loss",
     label: "Max daily loss",
     detail: "Stop when today's realized loss hits this amount.",
+    unit: "$",
+    placeholder: "e.g. 300",
+  },
+  {
+    key: "max_daily_drawdown",
+    label: "Max daily drawdown",
+    detail: "Stop when realized P&L drops this much from today's peak.",
     unit: "$",
     placeholder: "e.g. 300",
   },
@@ -160,6 +168,7 @@ export function emptyRiskRules(): RiskRules {
   return {
     max_risk_per_trade: null,
     max_daily_loss: null,
+    max_daily_drawdown: null,
     max_open_risk: null,
     default_account_risk_pct: null,
     max_trades_per_day: null,
@@ -233,6 +242,7 @@ export function defaultRiskFormValues(rules?: RiskRules | null): RiskFormValues 
   return {
     maxRisk: numOrEmpty(rules?.max_risk_per_trade),
     maxDaily: numOrEmpty(rules?.max_daily_loss),
+    maxDailyDrawdown: numOrEmpty(rules?.max_daily_drawdown),
     maxOpen: numOrEmpty(rules?.max_open_risk),
     riskPct: numOrEmpty(rules?.default_account_risk_pct),
   };
@@ -242,6 +252,7 @@ export function riskFormToBody(value: RiskFormValues): RiskRules {
   return {
     max_risk_per_trade: parseOptionalAmount(value.maxRisk),
     max_daily_loss: parseOptionalAmount(value.maxDaily),
+    max_daily_drawdown: parseOptionalAmount(value.maxDailyDrawdown),
     max_open_risk: parseOptionalAmount(value.maxOpen),
     default_account_risk_pct: parseOptionalAmount(value.riskPct),
     max_trades_per_day: null,
@@ -253,6 +264,7 @@ export function validateRiskForm(value: RiskFormValues): string | undefined {
   return (
     validateOptionalAmountField(value.maxRisk) ||
     validateOptionalAmountField(value.maxDaily) ||
+    validateOptionalAmountField(value.maxDailyDrawdown) ||
     validateOptionalAmountField(value.maxOpen) ||
     validateRiskPercent(value.riskPct)
   );

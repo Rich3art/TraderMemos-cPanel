@@ -19,6 +19,7 @@ func TestParseURL_SQLiteForms(t *testing.T) {
 		{"file:data/x.db", "data/x.db", "sqlite:data/x.db"},
 		{"file:///data/x.db", "/data/x.db", "sqlite:///data/x.db"},
 		{"/data/tradermemos.db", "/data/tradermemos.db", "sqlite:///data/tradermemos.db"},
+		{`C:\data\tradermemos.db`, `C:\data\tradermemos.db`, `sqlite:C:\data\tradermemos.db`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.in, func(t *testing.T) {

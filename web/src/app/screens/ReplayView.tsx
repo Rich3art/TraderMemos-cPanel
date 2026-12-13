@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { History, Pause, Play, SkipBack, SkipForward } from "lucide-react";
-import { type FormEvent, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { ReplayHeartbeat } from "@/components/charts/ReplayHeartbeat";
 import { TradeChart } from "@/components/charts/TradeChart";
 import { formatReplayBarTime } from "@/components/charts/replayPnl";
@@ -162,6 +162,7 @@ function SetupCard({
 }
 
 function ReplaySession({ spec, onExit }: { spec: SessionSpec; onExit: () => void }) {
+  const [barsLoaded, setBarsLoaded] = useState(false);
   const range = useMemo(
     () => ({
       from: snapChartTime(`${spec.from}T00:00:00.000Z`),
@@ -175,12 +176,43 @@ function ReplaySession({ spec, onExit }: { spec: SessionSpec; onExit: () => void
     from: range.from,
     to: range.to,
     interval: spec.interval,
+    enabled: barsLoaded,
   });
   const bars = barsQ.data?.bars;
   const replay = useBacktestReplay(bars, spec.interval);
   const [qty, setQty] = useState("100");
   const quantity = Number.parseFloat(qty);
   const canOrder = replay.atFrontier && Number.isFinite(quantity) && quantity > 0;
+
+  useEffect(() => {
+    setBarsLoaded(false);
+  }, [spec]);
+
+  if (!barsLoaded) {
+    return (
+      <Card
+        title={`${spec.symbol} · ${BAR_INTERVALS.find((i) => i.value === spec.interval)?.label}`}
+        description={`${spec.from} to ${spec.to}`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-sm font-medium text-foreground">Replay data not loaded</div>
+            <div className="mt-1 text-xs text-muted-foreground">
+              Click Load to fetch candles and start the replay session.
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={onExit}>
+              Change setup
+            </Button>
+            <Button type="button" variant="soft" onClick={() => setBarsLoaded(true)}>
+              Load replay data
+            </Button>
+          </div>
+        </div>
+      </Card>
+    );
+  }
 
   if (!barsQ.isLoading && (!bars || bars.length < 2)) {
     return (
@@ -221,6 +253,7 @@ function ReplaySession({ spec, onExit }: { spec: SessionSpec; onExit: () => void
             height={420}
             hideHeaderLabel
             replayUpTo={replay.cutoff}
+            drawingTools
           />
           {/* The session's heartbeat: running net P&L up to the cursor. Only
               once a fill exists — before the first order it is a flat zero. */}

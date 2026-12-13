@@ -76,6 +76,37 @@ func (q *Queries) InsertCashTransaction(ctx context.Context, arg InsertCashTrans
 	return i, err
 }
 
+const getCashTransactionByImportBatch = `-- name: GetCashTransactionByImportBatch :one
+SELECT id, user_id, account_id, type, amount, currency, occurred_at, note, import_batch_id, created_at, trade_id FROM cash_transactions
+WHERE user_id = $1 AND account_id = $2 AND import_batch_id = $3
+LIMIT 1
+`
+
+type GetCashTransactionByImportBatchParams struct {
+	UserID        string         `json:"user_id"`
+	AccountID     string         `json:"account_id"`
+	ImportBatchID sql.NullString `json:"import_batch_id"`
+}
+
+func (q *Queries) GetCashTransactionByImportBatch(ctx context.Context, arg GetCashTransactionByImportBatchParams) (CashTransaction, error) {
+	row := q.db.QueryRowContext(ctx, getCashTransactionByImportBatch, arg.UserID, arg.AccountID, arg.ImportBatchID)
+	var i CashTransaction
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.AccountID,
+		&i.Type,
+		&i.Amount,
+		&i.Currency,
+		&i.OccurredAt,
+		&i.Note,
+		&i.ImportBatchID,
+		&i.CreatedAt,
+		&i.TradeID,
+	)
+	return i, err
+}
+
 const listCashForTrade = `-- name: ListCashForTrade :many
 SELECT id, user_id, account_id, type, amount, currency, occurred_at, note, import_batch_id, created_at, trade_id FROM cash_transactions
 WHERE user_id = $1 AND trade_id = $2

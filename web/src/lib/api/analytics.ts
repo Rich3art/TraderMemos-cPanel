@@ -32,6 +32,10 @@ export const analyticsApi = {
     apiFetch<BreakGroup[]>(
       `/analytics/breakdown${qs({ by, ...(f as Record<string, string | undefined>) })}`,
     ),
+  playbooks: (f: Filters) =>
+    apiFetch<BreakGroup[]>(
+      `/analytics/playbooks${qs(f as Record<string, string | undefined>)}`,
+    ),
   monteCarlo: (f: Filters) =>
     apiFetch<MonteCarloResult>(
       `/analytics/montecarlo${qs(f as Record<string, string | undefined>)}`,

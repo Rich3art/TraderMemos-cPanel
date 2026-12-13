@@ -12,6 +12,25 @@ vi.mock("../../lib/hooks/useMoneyFx", () => ({
   useMoneyFx: (currency: string) => ({ currency, rate: 1 }),
 }));
 
+vi.mock("../../lib/hooks/useAuthedAttachmentUrls", () => ({
+  useAuthedAttachmentUrls: (ids: string[]) =>
+    new Map(ids.map((id) => [id, `/setup-attachments/${id}/file`])),
+}));
+
+vi.mock("../../lib/api/chartAnnotations", () => ({
+  chartAnnotationsApi: {
+    get: vi.fn<(...args: any[]) => any>(() =>
+      Promise.resolve({
+        entity_type: "setup",
+        entity_id: "s1",
+        symbol: "AAPL",
+        interval: "240",
+        drawings: [],
+      }),
+    ),
+  },
+}));
+
 const noop = async () => {};
 const base = {
   setupsLoading: false,
@@ -35,7 +54,9 @@ const setup: Setup = {
   checklist: ["Above VWAP"],
 };
 const group: BreakGroup = {
+  id: "s1",
   key: "ORB",
+  max_drawdown: 150,
   summary: {
     total_trades: 5,
     wins: 3,
@@ -54,7 +75,58 @@ const group: BreakGroup = {
     largest_loss: 120,
     total_fees: 10,
   },
+  r_summary: {
+    total_trades: 5,
+    wins: 3,
+    losses: 2,
+    breakeven: 0,
+    win_rate: 0.6,
+    net_pnl: 4,
+    gross_profit: 6,
+    gross_loss: 2,
+    profit_factor: 3,
+    expectancy: 0.8,
+    avg_win: 2,
+    avg_loss: 1,
+    avg_trade: 0.8,
+    largest_win: 2.5,
+    largest_loss: 1.2,
+    total_fees: 0,
+    excluded: 1,
+    avg_r: 0.8,
+    avg_win_r: 2,
+    avg_loss_r: -1,
+    best_r: 2.5,
+    worst_r: -1.2,
+    distribution: [],
+  },
 } as BreakGroup;
+
+const setupWithExamples: Setup = {
+  ...setup,
+  attachments: [
+    {
+      id: "shot-1",
+      user_id: "u1",
+      setup_id: "s1",
+      filename: "clean-breakout.png",
+      content_type: "image/png",
+      size_bytes: 1200,
+      storage_key: "setups/s1/clean-breakout.png",
+      created_at: "2026-01-01T00:00:00Z",
+    },
+    {
+      id: "shot-2",
+      user_id: "u1",
+      setup_id: "s1",
+      filename: "failed-breakout.png",
+      content_type: "image/png",
+      size_bytes: 1400,
+      storage_key: "setups/s1/failed-breakout.png",
+      created_at: "2026-01-02T00:00:00Z",
+    },
+  ],
+};
 
 function wrap(ui: ReactNode) {
   const qc = new QueryClient({
@@ -80,8 +152,30 @@ describe("PlaybookView", () => {
     wrap(<PlaybookView {...base} setups={[setup]} breakdown={[group]} />);
     expect(screen.getByText("Plays traded")).toBeInTheDocument();
     expect(screen.getByText("1/1")).toBeInTheDocument();
-    expect(screen.getByText("Top play")).toBeInTheDocument();
+    expect(screen.getByText("Top setup")).toBeInTheDocument();
     expect(screen.getByText("3 of 5 won")).toBeInTheDocument();
+  });
+
+  it("shows playbook profitability and R analysis", () => {
+    wrap(<PlaybookView {...base} setups={[setup]} breakdown={[group]} />);
+    expect(screen.getByText("Setup Library performance")).toBeInTheDocument();
+    expect(screen.getByText("Best performer")).toBeInTheDocument();
+    expect(screen.getByText("Most profitable")).toBeInTheDocument();
+    expect(screen.getByText("Best expectancy")).toBeInTheDocument();
+    expect(screen.getByText("Best average R")).toBeInTheDocument();
+    expect(screen.getAllByText("+0.80R").length).toBeGreaterThan(0);
+    expect(screen.getByText("+4.00R")).toBeInTheDocument();
+    expect(screen.getAllByText("Small sample").length).toBeGreaterThan(0);
+    expect(screen.getByText("1 trades missing risk")).toBeInTheDocument();
+  });
+
+  it("shows setup screenshots as playbook examples", () => {
+    wrap(<PlaybookView {...base} setups={[setupWithExamples]} breakdown={[group]} />);
+    expect(screen.getByLabelText("2 setup example screenshots")).toBeInTheDocument();
+    expect(screen.getAllByAltText("clean-breakout.png")[0]).toHaveAttribute(
+      "src",
+      "/setup-attachments/shot-1/file",
+    );
   });
 
   it("shows an empty state with no setups", () => {
@@ -126,15 +220,16 @@ describe("PlaybookView", () => {
     expect(screen.getAllByText("ORB").length).toBeGreaterThan(0);
   });
 
-  it("labels metric columns once, as sort controls", () => {
+  it("labels metric sorting through the setup sort selector", () => {
     wrap(<PlaybookView {...base} setups={[setup]} breakdown={[group]} />);
     expect(screen.getByRole("listitem")).toBeInTheDocument();
+    const sort = screen.getByLabelText("Sort setups");
     for (const label of ["Trades", "Win rate", "Profit factor", "Expectancy", "Net P&L"]) {
-      expect(screen.getByRole("button", { name: `Sort by ${label}` })).toBeInTheDocument();
+      expect(sort).toHaveTextContent(label);
     }
   });
 
-  it("sorts traded plays by a metric column and flips direction on re-click", async () => {
+  it("sorts traded plays by a metric", async () => {
     const second: Setup = { ...setup, id: "s2", name: "Fade", symbol: "MSFT" };
     const secondGroup = {
       ...group,
@@ -143,19 +238,14 @@ describe("PlaybookView", () => {
     } as BreakGroup;
     wrap(<PlaybookView {...base} setups={[setup, second]} breakdown={[group, secondGroup]} />);
 
-    const rowNames = () =>
-      screen.getAllByRole("listitem").map((li) => li.textContent?.startsWith("Fade") ?? false);
+    const rowNames = () => screen.getAllByRole("listitem").map((li) => li.textContent ?? "");
 
     // Name sort (default) puts Fade first.
-    expect(rowNames()[0]).toBe(true);
+    expect(rowNames()[0]).toContain("Fade");
 
     // Net P&L descending puts the bigger winner (Fade, +$900) first.
-    await userEvent.click(screen.getByRole("button", { name: /sort by net p&l/i }));
-    expect(rowNames()[0]).toBe(true);
-
-    // Re-click flips to ascending, so ORB (+$500) leads.
-    await userEvent.click(screen.getByRole("button", { name: /sort by net p&l/i }));
-    expect(rowNames()[0]).toBe(false);
+    await userEvent.selectOptions(screen.getByLabelText("Sort setups"), "pnl");
+    expect(rowNames()[0]).toContain("Fade");
   });
 
   it("groups untraded plays into their own section", () => {

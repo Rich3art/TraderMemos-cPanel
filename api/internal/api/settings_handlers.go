@@ -26,11 +26,26 @@ func (s *Server) settingsRoutes(g *echo.Group) {
 	g.PUT("/settings/coach", s.handlePutCoachSettings)
 	g.POST("/settings/coach/test", s.handleTestCoachSettings)
 	g.POST("/settings/coach/models", s.handleListCoachModels)
+	g.GET("/settings/economic-calendar-ai", s.handleGetEconomicCalendarAISettings)
+	g.PUT("/settings/economic-calendar-ai", s.handlePutEconomicCalendarAISettings)
+	g.POST("/settings/economic-calendar-ai/test", s.handleTestEconomicCalendarAISettings)
+	g.POST("/settings/economic-calendar-ai/models", s.handleListEconomicCalendarAIModels)
+	g.GET("/settings/ai-signals", s.handleGetAISignalSettings)
+	g.PUT("/settings/ai-signals", s.handlePutAISignalSettings)
+	g.POST("/settings/ai-signals/test", s.handleTestAISignalSettings)
+	g.POST("/settings/ai-signals/models", s.handleListAISignalModels)
+	g.GET("/settings/commercial-feed", s.handleGetCommercialFeedSettings)
+	g.PUT("/settings/commercial-feed", s.handlePutCommercialFeedSettings)
+	s.appBrandingRoutes(g)
+	s.emailSettingsRoutes(g)
+	s.analyticsEmailSettingsRoutes(g)
+	s.dailyJournalReminderRoutes(g)
 }
 
 type riskRulesDTO struct {
 	MaxRiskPerTrade       *float64 `json:"max_risk_per_trade"`
 	MaxDailyLoss          *float64 `json:"max_daily_loss"`
+	MaxDailyDrawdown      *float64 `json:"max_daily_drawdown"`
 	MaxOpenRisk           *float64 `json:"max_open_risk"`
 	DefaultAccountRiskPct *float64 `json:"default_account_risk_pct"`
 	MaxTradesPerDay       *int64   `json:"max_trades_per_day"`
@@ -41,6 +56,7 @@ func toRiskRulesDTO(r store.RiskRule) riskRulesDTO {
 	return riskRulesDTO{
 		MaxRiskPerTrade:       fptr(r.MaxRiskPerTrade),
 		MaxDailyLoss:          fptr(r.MaxDailyLoss),
+		MaxDailyDrawdown:      fptr(r.MaxDailyDrawdown),
 		MaxOpenRisk:           fptr(r.MaxOpenRisk),
 		DefaultAccountRiskPct: fptr(r.DefaultAccountRiskPct),
 		MaxTradesPerDay:       iptr(r.MaxTradesPerDay),
@@ -73,6 +89,7 @@ func (s *Server) handlePutRiskRules(c *echo.Context) error {
 		UserID:                uid,
 		MaxRiskPerTrade:       nullF(in.MaxRiskPerTrade),
 		MaxDailyLoss:          nullF(in.MaxDailyLoss),
+		MaxDailyDrawdown:      nullF(in.MaxDailyDrawdown),
 		MaxOpenRisk:           nullF(in.MaxOpenRisk),
 		DefaultAccountRiskPct: nullF(in.DefaultAccountRiskPct),
 		MaxTradesPerDay:       nullI(in.MaxTradesPerDay),
@@ -109,6 +126,9 @@ func validateRiskRules(in riskRulesDTO) error {
 		return err
 	}
 	if err := check("max_daily_loss", in.MaxDailyLoss); err != nil {
+		return err
+	}
+	if err := check("max_daily_drawdown", in.MaxDailyDrawdown); err != nil {
 		return err
 	}
 	if err := check("max_open_risk", in.MaxOpenRisk); err != nil {

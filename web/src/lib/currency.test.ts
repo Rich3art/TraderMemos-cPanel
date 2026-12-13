@@ -1,5 +1,22 @@
 import { describe, expect, it } from "vite-plus/test";
-import { currencyRegion, currencySymbol } from "./currency";
+import { CURRENCY_OPTIONS, currencyName, currencyRegion, currencySymbol } from "./currency";
+
+describe("CURRENCY_OPTIONS", () => {
+  it("includes common account currencies beyond the display switch", () => {
+    const codes = CURRENCY_OPTIONS.map((currency) => currency.code);
+    expect(codes).toContain("USD");
+    expect(codes).toContain("ZAR");
+    expect(codes).toContain("CAD");
+    expect(codes).toContain("AED");
+    expect(codes).toContain("CHF");
+  });
+
+  it("keeps codes unique and sorted", () => {
+    const codes = CURRENCY_OPTIONS.map((currency) => currency.code);
+    expect(new Set(codes).size).toBe(codes.length);
+    expect([...codes].sort()).toEqual(codes);
+  });
+});
 
 describe("currencySymbol", () => {
   it("keeps the dollar family distinguishable", () => {
@@ -36,5 +53,12 @@ describe("currencyRegion", () => {
 
   it("has no region for currencies outside the switch", () => {
     expect(currencyRegion("CAD")).toBeUndefined();
+  });
+});
+
+describe("currencyName", () => {
+  it("labels currencies outside the pinned display regions", () => {
+    expect(currencyName("zar")).toBe("South African rand");
+    expect(currencyName("AED")).toBe("United Arab Emirates dirham");
   });
 });

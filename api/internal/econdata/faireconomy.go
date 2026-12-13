@@ -12,7 +12,18 @@ import (
 
 const DefaultFeedURL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
 
-// FairEconomyProvider reads the free ForexFactory weekly calendar feed.
+func NewProvider(name, feedURL string) Provider {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "", "official-us", "official_us", "official":
+		return NewOfficialUSProvider()
+	case "faireconomy", "forexfactory":
+		return NewFairEconomyProvider(feedURL)
+	default:
+		return NewOfficialUSProvider()
+	}
+}
+
+// FairEconomyProvider reads the Forex Factory weekly calendar feed.
 // The feed is rate-limited upstream (2 downloads per 5 minutes), which the
 // service's TTL keeps us far under.
 type FairEconomyProvider struct {

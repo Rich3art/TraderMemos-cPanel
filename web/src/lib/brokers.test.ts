@@ -54,6 +54,13 @@ describe("broker catalogue", () => {
     expect(findBroker("generic")?.kind).toBe("file");
     expect(findBroker("manual")?.kind).toBe("manual");
   });
+
+  it("routes MetaTrader through the terminal bridge while preserving statement upload", () => {
+    const mt = findBroker("metatrader");
+    expect(mt?.kind).toBe("bridge");
+    expect(mt?.formats).toMatch(/statement/i);
+    expect(mt?.steps.join(" ")).toMatch(/WebRequest/i);
+  });
 });
 
 describe("findBroker", () => {

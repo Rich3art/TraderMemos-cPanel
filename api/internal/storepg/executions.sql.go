@@ -362,6 +362,26 @@ func (q *Queries) UpdateExecution(ctx context.Context, arg UpdateExecutionParams
 	return result.RowsAffected()
 }
 
+const updateExecutionDetails = `-- name: UpdateExecutionDetails :execrows
+UPDATE executions
+SET details = $1
+WHERE id = $2 AND user_id = $3
+`
+
+type UpdateExecutionDetailsParams struct {
+	Details sql.NullString `json:"details"`
+	ID      string         `json:"id"`
+	UserID  string         `json:"user_id"`
+}
+
+func (q *Queries) UpdateExecutionDetails(ctx context.Context, arg UpdateExecutionDetailsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateExecutionDetails, arg.Details, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateExecutionContract = `-- name: UpdateExecutionContract :exec
 UPDATE executions
 SET symbol = $1,

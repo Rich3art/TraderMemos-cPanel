@@ -3,7 +3,14 @@ import {
   Keyboard,
   KeyRound,
   Link2,
+  Mail,
+  Palette,
+  BadgeDollarSign,
+  CreditCard,
+  DatabaseZap,
+  LockKeyhole,
   Shield,
+  ShieldCheck,
   Sparkles,
   Tag,
   UserRound,
@@ -21,7 +28,14 @@ import { AboutTab } from "./settings/about-tab";
 import { AccountTab } from "./settings/account-tab";
 import { AlertsSection } from "./settings/alerts-section";
 import { ApiTab } from "./settings/api-tab";
+import { BrandingTab } from "./settings/branding-tab";
+import { CommercialFeedTab } from "./settings/commercial-feed-tab";
+import { EmailTab } from "./settings/email-tab";
+import { PaymentGatewaysTab } from "./settings/payment-gateways-tab";
+import { PrivacyTab } from "./settings/privacy-tab";
+import { RolesTab } from "./settings/roles-tab";
 import { SharingTab } from "./settings/sharing-tab";
+import { SubscriptionsTab } from "./settings/subscriptions-tab";
 import { AccountsTab, AiTab, GeneralTab, JournalTab, RulesTab } from "./settings/settings-sections";
 import { ShortcutsTab } from "./settings/shortcuts-tab";
 import { UsersTab } from "./settings/users-tab";
@@ -97,14 +111,21 @@ export interface SettingsViewProps {
 const NAV_ICONS: Record<SettingsSectionId, typeof Wallet> = {
   profile: UserRound,
   users: Users,
+  roles: ShieldCheck,
   accounts: Wallet,
   rules: Shield,
   journal: Tag,
   ai: Sparkles,
   general: Globe,
+  branding: Palette,
   shortcuts: Keyboard,
   api: KeyRound,
+  "commercial-feed": DatabaseZap,
+  email: Mail,
+  "payment-gateways": CreditCard,
+  subscriptions: BadgeDollarSign,
   sharing: Link2,
+  privacy: LockKeyhole,
   about: Github,
 };
 
@@ -118,6 +139,11 @@ export function SettingsView(props: SettingsViewProps) {
   // explains itself to anyone who reaches it by hash.
   const navItems = settingsNavItems(locale)
     .filter((item) => item.id !== "users" || (me.data?.is_admin ?? false))
+    .filter((item) => item.id !== "roles" || (me.data?.is_admin ?? false))
+    .filter((item) => item.id !== "branding" || (me.data?.is_admin ?? false))
+    .filter((item) => item.id !== "email" || (me.data?.is_admin ?? false))
+    .filter((item) => item.id !== "payment-gateways" || (me.data?.is_admin ?? false))
+    .filter((item) => item.id !== "subscriptions" || (me.data?.is_admin ?? false))
     .map((item) => ({
       ...item,
       icon: NAV_ICONS[item.id],
@@ -176,10 +202,17 @@ export function SettingsView(props: SettingsViewProps) {
         {section === "ai" && <AiTab />}
         {section === "profile" && <AccountTab />}
         {section === "users" && <UsersTab />}
+        {section === "roles" && <RolesTab />}
+        {section === "branding" && <BrandingTab />}
         {section === "general" && <GeneralTab />}
         {section === "shortcuts" && <ShortcutsTab />}
         {section === "api" && <ApiTab />}
+        {section === "commercial-feed" && <CommercialFeedTab />}
+        {section === "email" && <EmailTab />}
+        {section === "payment-gateways" && <PaymentGatewaysTab />}
+        {section === "subscriptions" && <SubscriptionsTab />}
         {section === "sharing" && <SharingTab />}
+        {section === "privacy" && <PrivacyTab />}
         {section === "about" && <AboutTab />}
       </Page>
     </SettingsShell>

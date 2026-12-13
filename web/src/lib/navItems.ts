@@ -1,14 +1,21 @@
 import {
   BookOpen,
+  BookOpenCheck,
   CalendarDays,
   Calculator,
+  Crosshair,
+  Library,
   House,
   List,
+  MessageSquare,
   Newspaper,
+  BadgeDollarSign,
   PieChart,
+  FileText,
   StickyNote,
   Upload,
   Zap,
+  Sparkles,
 } from "lucide-react";
 import type { AppHotkeyId } from "./hotkeys";
 import type { LucideIcon } from "lucide-react";
@@ -38,14 +45,17 @@ export type CreateAction = {
  */
 export const CREATE_ACTIONS: CreateAction[] = [
   { modal: "new-trade", labelKey: "newTrade", icon: List, hotkeyId: "action-new-trade" },
+  { modal: "new-creator", labelKey: "newCreator", icon: Crosshair, hotkeyId: "action-new-setup" },
   { modal: "new-setup", labelKey: "newSetup", icon: Zap, hotkeyId: "action-new-setup" },
   { modal: "new-note", labelKey: "newNote", icon: StickyNote, hotkeyId: "action-new-note" },
+  { modal: "new-guide", labelKey: "newGuide", icon: BookOpenCheck, hotkeyId: "action-new-guide" },
 ];
 
 /** Shown in the desktop/tablet rail top group and the mobile bottom tab bar. */
 export const PRIMARY_NAV: NavItem[] = [
   { to: "/home", labelKey: "home", icon: House },
   { to: "/trades", labelKey: "trades", icon: List },
+  { to: "/pre-trade", labelKey: "preTrade", icon: Crosshair },
   { to: "/calendar", labelKey: "calendar", icon: CalendarDays },
   { to: "/reports", labelKey: "reports", icon: PieChart },
 ];
@@ -53,7 +63,13 @@ export const PRIMARY_NAV: NavItem[] = [
 /** Shown in the desktop/tablet rail bottom group and the mobile nav drawer. */
 export const SECONDARY_NAV: NavItem[] = [
   { to: "/events", labelKey: "events", icon: Newspaper },
+  { to: "/news", labelKey: "news", icon: Newspaper },
+  { to: "/ai-signals", labelKey: "aiSignals", icon: Sparkles },
+  { to: "/get-funded", labelKey: "getFunded", icon: BadgeDollarSign },
+  { to: "/resources", labelKey: "resources", icon: Library },
   { to: "/notes", labelKey: "notes", icon: StickyNote },
+  { to: "/templates", labelKey: "templates", icon: FileText },
+  { to: "/feedback", labelKey: "feedback", icon: MessageSquare },
   { to: "/playbook", labelKey: "playbook", icon: BookOpen },
   { to: "/calculator", labelKey: "calculator", icon: Calculator },
   { to: "/import", labelKey: "import", icon: Upload },

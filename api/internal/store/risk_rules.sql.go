@@ -11,7 +11,7 @@ import (
 )
 
 const getRiskRules = `-- name: GetRiskRules :one
-SELECT user_id, max_risk_per_trade, max_daily_loss, max_open_risk, default_account_risk_pct, updated_at, max_trades_per_day, max_consecutive_losses
+SELECT user_id, max_risk_per_trade, max_daily_loss, max_daily_drawdown, max_open_risk, default_account_risk_pct, updated_at, max_trades_per_day, max_consecutive_losses
 FROM risk_rules WHERE user_id = ?
 `
 
@@ -22,6 +22,7 @@ func (q *Queries) GetRiskRules(ctx context.Context, userID string) (RiskRule, er
 		&i.UserID,
 		&i.MaxRiskPerTrade,
 		&i.MaxDailyLoss,
+		&i.MaxDailyDrawdown,
 		&i.MaxOpenRisk,
 		&i.DefaultAccountRiskPct,
 		&i.UpdatedAt,
@@ -65,23 +66,25 @@ func (q *Queries) ListJournalRisks(ctx context.Context, userID string) ([]ListJo
 }
 
 const upsertRiskRules = `-- name: UpsertRiskRules :one
-INSERT INTO risk_rules (user_id, max_risk_per_trade, max_daily_loss, max_open_risk, default_account_risk_pct, max_trades_per_day, max_consecutive_losses, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+INSERT INTO risk_rules (user_id, max_risk_per_trade, max_daily_loss, max_daily_drawdown, max_open_risk, default_account_risk_pct, max_trades_per_day, max_consecutive_losses, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 ON CONFLICT(user_id) DO UPDATE SET
     max_risk_per_trade = excluded.max_risk_per_trade,
     max_daily_loss = excluded.max_daily_loss,
+    max_daily_drawdown = excluded.max_daily_drawdown,
     max_open_risk = excluded.max_open_risk,
     default_account_risk_pct = excluded.default_account_risk_pct,
     max_trades_per_day = excluded.max_trades_per_day,
     max_consecutive_losses = excluded.max_consecutive_losses,
     updated_at = CURRENT_TIMESTAMP
-RETURNING user_id, max_risk_per_trade, max_daily_loss, max_open_risk, default_account_risk_pct, updated_at, max_trades_per_day, max_consecutive_losses
+RETURNING user_id, max_risk_per_trade, max_daily_loss, max_daily_drawdown, max_open_risk, default_account_risk_pct, updated_at, max_trades_per_day, max_consecutive_losses
 `
 
 type UpsertRiskRulesParams struct {
 	UserID                string          `json:"user_id"`
 	MaxRiskPerTrade       sql.NullFloat64 `json:"max_risk_per_trade"`
 	MaxDailyLoss          sql.NullFloat64 `json:"max_daily_loss"`
+	MaxDailyDrawdown      sql.NullFloat64 `json:"max_daily_drawdown"`
 	MaxOpenRisk           sql.NullFloat64 `json:"max_open_risk"`
 	DefaultAccountRiskPct sql.NullFloat64 `json:"default_account_risk_pct"`
 	MaxTradesPerDay       sql.NullInt64   `json:"max_trades_per_day"`
@@ -93,6 +96,7 @@ func (q *Queries) UpsertRiskRules(ctx context.Context, arg UpsertRiskRulesParams
 		arg.UserID,
 		arg.MaxRiskPerTrade,
 		arg.MaxDailyLoss,
+		arg.MaxDailyDrawdown,
 		arg.MaxOpenRisk,
 		arg.DefaultAccountRiskPct,
 		arg.MaxTradesPerDay,
@@ -103,6 +107,7 @@ func (q *Queries) UpsertRiskRules(ctx context.Context, arg UpsertRiskRulesParams
 		&i.UserID,
 		&i.MaxRiskPerTrade,
 		&i.MaxDailyLoss,
+		&i.MaxDailyDrawdown,
 		&i.MaxOpenRisk,
 		&i.DefaultAccountRiskPct,
 		&i.UpdatedAt,

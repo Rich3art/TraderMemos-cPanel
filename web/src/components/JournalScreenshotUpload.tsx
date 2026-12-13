@@ -49,6 +49,7 @@ export interface JournalScreenshotUploadProps {
   inputTestId?: string;
   addLabel?: string;
   addDescription?: string;
+  fileUrlForId?: (id: string) => string;
   className?: string;
 }
 
@@ -128,6 +129,7 @@ export function JournalScreenshotUpload({
   inputTestId = "journal-screenshot-input",
   addLabel = "Add screenshots",
   addDescription = "PNG, JPG · click to browse",
+  fileUrlForId,
   className,
 }: JournalScreenshotUploadProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -142,7 +144,7 @@ export function JournalScreenshotUpload({
     () => items.flatMap((item) => (item.attachmentId ? [item.attachmentId] : [])),
     [items],
   );
-  const attachmentUrls = useAuthedAttachmentUrls(attachmentIds);
+  const attachmentUrls = useAuthedAttachmentUrls(attachmentIds, fileUrlForId);
   const [lightboxIndex, setLightboxIndex] = useState(-1);
   const [pendingLightboxKey, setPendingLightboxKey] = useState<string | null>(null);
 

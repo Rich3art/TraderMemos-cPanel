@@ -29,8 +29,9 @@ type noteSymbolDTO struct {
 }
 
 const (
-	noteTypeNote     = "note"
-	noteTypeDailyLog = "daily_log"
+	noteTypeNote        = "note"
+	noteTypeDailyLog    = "daily_log"
+	noteTypeSessionPlan = "session_plan"
 )
 
 type noteDTO struct {
@@ -58,6 +59,8 @@ func normalizeNoteType(raw string) (string, bool) {
 		return noteTypeNote, true
 	case noteTypeDailyLog:
 		return noteTypeDailyLog, true
+	case noteTypeSessionPlan:
+		return noteTypeSessionPlan, true
 	default:
 		return "", false
 	}
@@ -70,6 +73,9 @@ func defaultNoteTitle(noteType, title string) string {
 	}
 	if noteType == noteTypeDailyLog {
 		return "Daily log"
+	}
+	if noteType == noteTypeSessionPlan {
+		return "Session plan"
 	}
 	return "Untitled"
 }
@@ -93,6 +99,45 @@ func encodeNoteSymbols(symbols []noteSymbolDTO) string {
 		return "[]"
 	}
 	return string(b)
+}
+
+func normalizePsychologyQuestions(questions []string) []string {
+	out := make([]string, 0, len(questions))
+	seen := map[string]struct{}{}
+	for _, question := range questions {
+		q := strings.TrimSpace(question)
+		if q == "" {
+			continue
+		}
+		key := strings.ToLower(q)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, q)
+	}
+	return out
+}
+
+func encodePsychologyQuestions(questions []string) string {
+	cleaned := normalizePsychologyQuestions(questions)
+	b, err := json.Marshal(cleaned)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+func parsePsychologyQuestions(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return []string{}
+	}
+	var out []string
+	if err := json.Unmarshal([]byte(raw), &out); err != nil || out == nil {
+		return []string{}
+	}
+	return normalizePsychologyQuestions(out)
 }
 
 func normalizeNoteSymbols(symbols []noteSymbolDTO) []noteSymbolDTO {
@@ -133,7 +178,7 @@ func toNoteDTO(n store.JournalNote) noteDTO {
 		noteType = noteTypeNote
 	}
 	symbols := parseNoteSymbols(n.Symbols)
-	if noteType != noteTypeDailyLog {
+	if noteType != noteTypeDailyLog && noteType != noteTypeSessionPlan {
 		symbols = []noteSymbolDTO{}
 	}
 	return noteDTO{
@@ -150,10 +195,10 @@ func (s *Server) handleCreateNote(c *echo.Context) error {
 	}
 	noteType, ok := normalizeNoteType(in.Type)
 	if !ok {
-		return Fail(http.StatusBadRequest, "bad_request", "type must be note or daily_log", nil)
+		return Fail(http.StatusBadRequest, "bad_request", "type must be note, daily_log, or session_plan", nil)
 	}
 	symbols := normalizeNoteSymbols(in.Symbols)
-	if noteType != noteTypeDailyLog {
+	if noteType != noteTypeDailyLog && noteType != noteTypeSessionPlan {
 		symbols = []noteSymbolDTO{}
 	}
 	if !noteHasContent(in.Body, symbols) {
@@ -172,7 +217,9 @@ func (s *Server) handleCreateNote(c *echo.Context) error {
 	if err != nil {
 		return Fail(http.StatusInternalServerError, "internal", "could not create note", nil)
 	}
-	return c.JSON(http.StatusCreated, toNoteDTO(n))
+	dto := toNoteDTO(n)
+	s.syncSessionPlanIdeas(c, auth.UserID(c), dto)
+	return c.JSON(http.StatusCreated, dto)
 }
 
 func (s *Server) handleListNotes(c *echo.Context) error {
@@ -211,10 +258,10 @@ func (s *Server) handleUpdateNote(c *echo.Context) error {
 	}
 	noteType, ok := normalizeNoteType(in.Type)
 	if !ok {
-		return Fail(http.StatusBadRequest, "bad_request", "type must be note or daily_log", nil)
+		return Fail(http.StatusBadRequest, "bad_request", "type must be note, daily_log, or session_plan", nil)
 	}
 	symbols := normalizeNoteSymbols(in.Symbols)
-	if noteType != noteTypeDailyLog {
+	if noteType != noteTypeDailyLog && noteType != noteTypeSessionPlan {
 		symbols = []noteSymbolDTO{}
 	}
 	if strings.TrimSpace(in.OccurredAt) == "" {
@@ -236,7 +283,9 @@ func (s *Server) handleUpdateNote(c *echo.Context) error {
 	if err != nil {
 		return Fail(http.StatusInternalServerError, "internal", "could not update note", nil)
 	}
-	return c.JSON(http.StatusOK, toNoteDTO(n))
+	dto := toNoteDTO(n)
+	s.syncSessionPlanIdeas(c, auth.UserID(c), dto)
+	return c.JSON(http.StatusOK, dto)
 }
 
 func (s *Server) handleDeleteNote(c *echo.Context) error {
@@ -263,11 +312,17 @@ func nullStr(v string) sql.NullString {
 func (s *Server) checklistRoutes(g *echo.Group) {
 	g.GET("/settings/checklist-template", s.handleGetChecklist)
 	g.PUT("/settings/checklist-template", s.handlePutChecklist)
+	g.GET("/settings/psychology-questions", s.handleGetPsychologyQuestions)
+	g.PUT("/settings/psychology-questions", s.handlePutPsychologyQuestions)
 }
 
 type checklistDTO struct {
 	Items   []string `json:"items"`
 	Content string   `json:"content"`
+}
+
+type psychologyQuestionsDTO struct {
+	Questions []string `json:"questions"`
 }
 
 var checklistTaskLine = regexp.MustCompile(`(?m)^\s*[-*+]\s+\[([ xX])\]\s+(.+?)\s*$`)
@@ -331,6 +386,10 @@ func resolveChecklist(row store.ChecklistTemplate) checklistDTO {
 	return checklistDTO{Items: items, Content: content}
 }
 
+func resolvePsychologyQuestions(row store.PsychologyQuestionSetting) psychologyQuestionsDTO {
+	return psychologyQuestionsDTO{Questions: parsePsychologyQuestions(row.Questions)}
+}
+
 func (s *Server) handleGetChecklist(c *echo.Context) error {
 	row, err := s.deps.Store.GetChecklistTemplate(c.Request().Context(), auth.UserID(c))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -340,6 +399,33 @@ func (s *Server) handleGetChecklist(c *echo.Context) error {
 		return Fail(http.StatusInternalServerError, "internal", "could not load checklist", nil)
 	}
 	return c.JSON(http.StatusOK, resolveChecklist(row))
+}
+
+func (s *Server) handleGetPsychologyQuestions(c *echo.Context) error {
+	row, err := s.deps.Store.GetPsychologyQuestions(c.Request().Context(), auth.UserID(c))
+	if errors.Is(err, sql.ErrNoRows) {
+		return c.JSON(http.StatusOK, psychologyQuestionsDTO{Questions: []string{}})
+	}
+	if err != nil {
+		return Fail(http.StatusInternalServerError, "internal", "could not load psychology questions", nil)
+	}
+	return c.JSON(http.StatusOK, resolvePsychologyQuestions(row))
+}
+
+func (s *Server) handlePutPsychologyQuestions(c *echo.Context) error {
+	var in psychologyQuestionsDTO
+	if err := c.Bind(&in); err != nil {
+		return Fail(http.StatusBadRequest, "bad_request", "invalid body", nil)
+	}
+	questions := normalizePsychologyQuestions(in.Questions)
+	row, err := s.deps.Store.UpsertPsychologyQuestions(c.Request().Context(), store.UpsertPsychologyQuestionsParams{
+		UserID:    auth.UserID(c),
+		Questions: encodePsychologyQuestions(questions),
+	})
+	if err != nil {
+		return Fail(http.StatusInternalServerError, "internal", "could not save psychology questions", nil)
+	}
+	return c.JSON(http.StatusOK, resolvePsychologyQuestions(row))
 }
 
 func (s *Server) handlePutChecklist(c *echo.Context) error {

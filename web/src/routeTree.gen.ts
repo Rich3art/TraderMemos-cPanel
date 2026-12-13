@@ -10,21 +10,28 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AiSignalsRouteImport } from './routes/ai-signals'
 import { Route as CalculatorRouteImport } from './routes/calculator'
 import { Route as CalendarRouteImport } from './routes/calendar'
 import { Route as ChartRouteImport } from './routes/chart'
 import { Route as ConnectRouteImport } from './routes/connect'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as EventsRouteImport } from './routes/events'
+import { Route as FeedbackRouteImport } from './routes/feedback'
+import { Route as GetFundedRouteImport } from './routes/get-funded'
 import { Route as HomeRouteImport } from './routes/home'
 import { Route as ImportRouteImport } from './routes/import'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as NewsRouteImport } from './routes/news'
 import { Route as NotesRouteImport } from './routes/notes'
 import { Route as PlaybookRouteImport } from './routes/playbook'
+import { Route as PreTradeRouteImport } from './routes/pre-trade'
 import { Route as ReplayRouteImport } from './routes/replay'
 import { Route as ReportsRouteImport } from './routes/reports'
+import { Route as ResourcesRouteImport } from './routes/resources'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SetupRouteImport } from './routes/setup'
+import { Route as TemplatesRouteImport } from './routes/templates'
 import { Route as TradesRouteImport } from './routes/trades'
 import { Route as WrappedRouteImport } from './routes/wrapped'
 import { Route as AccountsAccountIdRouteImport } from './routes/accounts.$accountId'
@@ -36,6 +43,11 @@ import { Route as TradesIdRouteImport } from './routes/trades.$id'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AiSignalsRoute = AiSignalsRouteImport.update({
+  id: '/ai-signals',
+  path: '/ai-signals',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CalculatorRoute = CalculatorRouteImport.update({
@@ -68,6 +80,16 @@ const EventsRoute = EventsRouteImport.update({
   path: '/events',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FeedbackRoute = FeedbackRouteImport.update({
+  id: '/feedback',
+  path: '/feedback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GetFundedRoute = GetFundedRouteImport.update({
+  id: '/get-funded',
+  path: '/get-funded',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const HomeRoute = HomeRouteImport.update({
   id: '/home',
   path: '/home',
@@ -83,6 +105,11 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const NewsRoute = NewsRouteImport.update({
+  id: '/news',
+  path: '/news',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const NotesRoute = NotesRouteImport.update({
   id: '/notes',
   path: '/notes',
@@ -91,6 +118,11 @@ const NotesRoute = NotesRouteImport.update({
 const PlaybookRoute = PlaybookRouteImport.update({
   id: '/playbook',
   path: '/playbook',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PreTradeRoute = PreTradeRouteImport.update({
+  id: '/pre-trade',
+  path: '/pre-trade',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ReplayRoute = ReplayRouteImport.update({
@@ -103,6 +135,11 @@ const ReportsRoute = ReportsRouteImport.update({
   path: '/reports',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ResourcesRoute = ResourcesRouteImport.update({
+  id: '/resources',
+  path: '/resources',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -111,6 +148,11 @@ const SettingsRoute = SettingsRouteImport.update({
 const SetupRoute = SetupRouteImport.update({
   id: '/setup',
   path: '/setup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TemplatesRoute = TemplatesRouteImport.update({
+  id: '/templates',
+  path: '/templates',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TradesRoute = TradesRouteImport.update({
@@ -151,21 +193,28 @@ const TradesIdRoute = TradesIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/ai-signals': typeof AiSignalsRoute
   '/calculator': typeof CalculatorRoute
   '/calendar': typeof CalendarRoute
   '/chart': typeof ChartRoute
   '/connect': typeof ConnectRoute
   '/dashboard': typeof DashboardRoute
   '/events': typeof EventsRoute
+  '/feedback': typeof FeedbackRoute
+  '/get-funded': typeof GetFundedRoute
   '/home': typeof HomeRoute
   '/import': typeof ImportRoute
   '/login': typeof LoginRoute
+  '/news': typeof NewsRoute
   '/notes': typeof NotesRoute
   '/playbook': typeof PlaybookRoute
+  '/pre-trade': typeof PreTradeRoute
   '/replay': typeof ReplayRoute
   '/reports': typeof ReportsRoute
+  '/resources': typeof ResourcesRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
+  '/templates': typeof TemplatesRoute
   '/trades': typeof TradesRouteWithChildren
   '/wrapped': typeof WrappedRoute
   '/accounts/$accountId': typeof AccountsAccountIdRoute
@@ -176,21 +225,28 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/ai-signals': typeof AiSignalsRoute
   '/calculator': typeof CalculatorRoute
   '/calendar': typeof CalendarRoute
   '/chart': typeof ChartRoute
   '/connect': typeof ConnectRoute
   '/dashboard': typeof DashboardRoute
   '/events': typeof EventsRoute
+  '/feedback': typeof FeedbackRoute
+  '/get-funded': typeof GetFundedRoute
   '/home': typeof HomeRoute
   '/import': typeof ImportRoute
   '/login': typeof LoginRoute
+  '/news': typeof NewsRoute
   '/notes': typeof NotesRoute
   '/playbook': typeof PlaybookRoute
+  '/pre-trade': typeof PreTradeRoute
   '/replay': typeof ReplayRoute
   '/reports': typeof ReportsRoute
+  '/resources': typeof ResourcesRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
+  '/templates': typeof TemplatesRoute
   '/wrapped': typeof WrappedRoute
   '/accounts/$accountId': typeof AccountsAccountIdRoute
   '/day/$date': typeof DayDateRoute
@@ -201,21 +257,28 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/ai-signals': typeof AiSignalsRoute
   '/calculator': typeof CalculatorRoute
   '/calendar': typeof CalendarRoute
   '/chart': typeof ChartRoute
   '/connect': typeof ConnectRoute
   '/dashboard': typeof DashboardRoute
   '/events': typeof EventsRoute
+  '/feedback': typeof FeedbackRoute
+  '/get-funded': typeof GetFundedRoute
   '/home': typeof HomeRoute
   '/import': typeof ImportRoute
   '/login': typeof LoginRoute
+  '/news': typeof NewsRoute
   '/notes': typeof NotesRoute
   '/playbook': typeof PlaybookRoute
+  '/pre-trade': typeof PreTradeRoute
   '/replay': typeof ReplayRoute
   '/reports': typeof ReportsRoute
+  '/resources': typeof ResourcesRoute
   '/settings': typeof SettingsRoute
   '/setup': typeof SetupRoute
+  '/templates': typeof TemplatesRoute
   '/trades': typeof TradesRouteWithChildren
   '/wrapped': typeof WrappedRoute
   '/accounts/$accountId': typeof AccountsAccountIdRoute
@@ -228,21 +291,28 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/ai-signals'
     | '/calculator'
     | '/calendar'
     | '/chart'
     | '/connect'
     | '/dashboard'
     | '/events'
+    | '/feedback'
+    | '/get-funded'
     | '/home'
     | '/import'
     | '/login'
+    | '/news'
     | '/notes'
     | '/playbook'
+    | '/pre-trade'
     | '/replay'
     | '/reports'
+    | '/resources'
     | '/settings'
     | '/setup'
+    | '/templates'
     | '/trades'
     | '/wrapped'
     | '/accounts/$accountId'
@@ -253,21 +323,28 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/ai-signals'
     | '/calculator'
     | '/calendar'
     | '/chart'
     | '/connect'
     | '/dashboard'
     | '/events'
+    | '/feedback'
+    | '/get-funded'
     | '/home'
     | '/import'
     | '/login'
+    | '/news'
     | '/notes'
     | '/playbook'
+    | '/pre-trade'
     | '/replay'
     | '/reports'
+    | '/resources'
     | '/settings'
     | '/setup'
+    | '/templates'
     | '/wrapped'
     | '/accounts/$accountId'
     | '/day/$date'
@@ -277,21 +354,28 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/ai-signals'
     | '/calculator'
     | '/calendar'
     | '/chart'
     | '/connect'
     | '/dashboard'
     | '/events'
+    | '/feedback'
+    | '/get-funded'
     | '/home'
     | '/import'
     | '/login'
+    | '/news'
     | '/notes'
     | '/playbook'
+    | '/pre-trade'
     | '/replay'
     | '/reports'
+    | '/resources'
     | '/settings'
     | '/setup'
+    | '/templates'
     | '/trades'
     | '/wrapped'
     | '/accounts/$accountId'
@@ -303,21 +387,28 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AiSignalsRoute: typeof AiSignalsRoute
   CalculatorRoute: typeof CalculatorRoute
   CalendarRoute: typeof CalendarRoute
   ChartRoute: typeof ChartRoute
   ConnectRoute: typeof ConnectRoute
   DashboardRoute: typeof DashboardRoute
   EventsRoute: typeof EventsRoute
+  FeedbackRoute: typeof FeedbackRoute
+  GetFundedRoute: typeof GetFundedRoute
   HomeRoute: typeof HomeRoute
   ImportRoute: typeof ImportRoute
   LoginRoute: typeof LoginRoute
+  NewsRoute: typeof NewsRoute
   NotesRoute: typeof NotesRoute
   PlaybookRoute: typeof PlaybookRoute
+  PreTradeRoute: typeof PreTradeRoute
   ReplayRoute: typeof ReplayRoute
   ReportsRoute: typeof ReportsRoute
+  ResourcesRoute: typeof ResourcesRoute
   SettingsRoute: typeof SettingsRoute
   SetupRoute: typeof SetupRoute
+  TemplatesRoute: typeof TemplatesRoute
   TradesRoute: typeof TradesRouteWithChildren
   WrappedRoute: typeof WrappedRoute
   AccountsAccountIdRoute: typeof AccountsAccountIdRoute
@@ -332,6 +423,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ai-signals': {
+      id: '/ai-signals'
+      path: '/ai-signals'
+      fullPath: '/ai-signals'
+      preLoaderRoute: typeof AiSignalsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/calculator': {
@@ -376,6 +474,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EventsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/feedback': {
+      id: '/feedback'
+      path: '/feedback'
+      fullPath: '/feedback'
+      preLoaderRoute: typeof FeedbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/get-funded': {
+      id: '/get-funded'
+      path: '/get-funded'
+      fullPath: '/get-funded'
+      preLoaderRoute: typeof GetFundedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/home': {
       id: '/home'
       path: '/home'
@@ -397,6 +509,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/news': {
+      id: '/news'
+      path: '/news'
+      fullPath: '/news'
+      preLoaderRoute: typeof NewsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/notes': {
       id: '/notes'
       path: '/notes'
@@ -409,6 +528,13 @@ declare module '@tanstack/react-router' {
       path: '/playbook'
       fullPath: '/playbook'
       preLoaderRoute: typeof PlaybookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pre-trade': {
+      id: '/pre-trade'
+      path: '/pre-trade'
+      fullPath: '/pre-trade'
+      preLoaderRoute: typeof PreTradeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/replay': {
@@ -425,6 +551,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ReportsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/resources': {
+      id: '/resources'
+      path: '/resources'
+      fullPath: '/resources'
+      preLoaderRoute: typeof ResourcesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings': {
       id: '/settings'
       path: '/settings'
@@ -437,6 +570,13 @@ declare module '@tanstack/react-router' {
       path: '/setup'
       fullPath: '/setup'
       preLoaderRoute: typeof SetupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/templates': {
+      id: '/templates'
+      path: '/templates'
+      fullPath: '/templates'
+      preLoaderRoute: typeof TemplatesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/trades': {
@@ -506,21 +646,28 @@ const TradesRouteWithChildren =
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AiSignalsRoute: AiSignalsRoute,
   CalculatorRoute: CalculatorRoute,
   CalendarRoute: CalendarRoute,
   ChartRoute: ChartRoute,
   ConnectRoute: ConnectRoute,
   DashboardRoute: DashboardRoute,
   EventsRoute: EventsRoute,
+  FeedbackRoute: FeedbackRoute,
+  GetFundedRoute: GetFundedRoute,
   HomeRoute: HomeRoute,
   ImportRoute: ImportRoute,
   LoginRoute: LoginRoute,
+  NewsRoute: NewsRoute,
   NotesRoute: NotesRoute,
   PlaybookRoute: PlaybookRoute,
+  PreTradeRoute: PreTradeRoute,
   ReplayRoute: ReplayRoute,
   ReportsRoute: ReportsRoute,
+  ResourcesRoute: ResourcesRoute,
   SettingsRoute: SettingsRoute,
   SetupRoute: SetupRoute,
+  TemplatesRoute: TemplatesRoute,
   TradesRoute: TradesRouteWithChildren,
   WrappedRoute: WrappedRoute,
   AccountsAccountIdRoute: AccountsAccountIdRoute,

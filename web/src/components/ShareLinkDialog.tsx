@@ -46,6 +46,7 @@ export function ShareLinkDialog({ open, onOpenChange, defaults }: ShareLinkDialo
   const [expiry, setExpiry] = useState<ExpiryChoice>("90");
   const [created, setCreated] = useState<ShareLink | null>(null);
   const [copied, setCopied] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
 
   function close() {
     onOpenChange(false);
@@ -53,9 +54,11 @@ export function ShareLinkDialog({ open, onOpenChange, defaults }: ShareLinkDialo
     setExpiry("90");
     setCreated(null);
     setCopied(false);
+    setAcknowledged(false);
   }
 
   async function handleCreate() {
+    if (!acknowledged) return;
     try {
       const row = await createLink.mutateAsync({
         account_id: defaults?.accountId,
@@ -152,6 +155,12 @@ export function ShareLinkDialog({ open, onOpenChange, defaults }: ShareLinkDialo
             </div>
           ) : (
             <div className="flex flex-col gap-4">
+              <ModalBanner>
+                <span className="font-medium">
+                  {settingsLabel(locale, "sharingPublicWarningTitle")}
+                </span>{" "}
+                {settingsLabel(locale, "sharingPublicWarningBody")}
+              </ModalBanner>
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
                   <p className="m-0 text-[13px] font-medium text-foreground">
@@ -195,7 +204,21 @@ export function ShareLinkDialog({ open, onOpenChange, defaults }: ShareLinkDialo
                     {settingsLabel(locale, "apiTokenExpiryNever")}
                   </NativeSelectOption>
                 </NativeSelect>
+                {expiry === "never" ? (
+                  <p className="m-0 text-[12px] leading-relaxed text-destructive">
+                    {settingsLabel(locale, "sharingNeverExpiresWarning")}
+                  </p>
+                ) : null}
               </div>
+              <label className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-[12px] leading-relaxed text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={acknowledged}
+                  onChange={(e) => setAcknowledged(e.target.checked)}
+                  className="mt-0.5 size-4 shrink-0 accent-primary"
+                />
+                <span>{settingsLabel(locale, "sharingAcknowledgePublic")}</span>
+              </label>
             </div>
           )}
         </DialogBody>
@@ -211,7 +234,7 @@ export function ShareLinkDialog({ open, onOpenChange, defaults }: ShareLinkDialo
               </Button>
               <Button
                 type="button"
-                disabled={createLink.isPending}
+                disabled={createLink.isPending || !acknowledged}
                 onClick={() => {
                   void handleCreate();
                 }}

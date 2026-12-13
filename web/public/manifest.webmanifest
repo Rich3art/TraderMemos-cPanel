@@ -1,8 +1,10 @@
 {
+  "id": "/",
   "name": "TraderMemos",
   "short_name": "TraderMemos",
   "description": "Self-hosted trading journal",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#161616",
   "theme_color": "#161616",

@@ -17,6 +17,8 @@ type Querier interface {
 	CreateAccessToken(ctx context.Context, arg CreateAccessTokenParams) (AccessToken, error)
 	CreateAccount(ctx context.Context, arg CreateAccountParams) (Account, error)
 	CreateCoachReview(ctx context.Context, arg CreateCoachReviewParams) (CoachReview, error)
+	CreateFeedback(ctx context.Context, arg CreateFeedbackParams) (Feedback, error)
+	CreateGetFundedListing(ctx context.Context, arg CreateGetFundedListingParams) (GetFundedListing, error)
 	CreateImportBatch(ctx context.Context, arg CreateImportBatchParams) (ImportBatch, error)
 	CreateJournalNote(ctx context.Context, arg CreateJournalNoteParams) (JournalNote, error)
 	CreateSetup(ctx context.Context, arg CreateSetupParams) (Setup, error)
@@ -36,10 +38,12 @@ type Querier interface {
 	DeleteExecutionsForTrade(ctx context.Context, arg DeleteExecutionsForTradeParams) error
 	DeleteFlexSyncSettings(ctx context.Context, arg DeleteFlexSyncSettingsParams) (int64, error)
 	DeleteFutureEconomicEvents(ctx context.Context, arg DeleteFutureEconomicEventsParams) error
+	DeleteGetFundedListing(ctx context.Context, id string) (int64, error)
 	DeleteJournalNote(ctx context.Context, arg DeleteJournalNoteParams) (int64, error)
 	DeleteMediaFile(ctx context.Context, arg DeleteMediaFileParams) (int64, error)
 	DeletePropSettings(ctx context.Context, arg DeletePropSettingsParams) error
 	DeleteSetup(ctx context.Context, arg DeleteSetupParams) (int64, error)
+	DeleteSetupAttachment(ctx context.Context, arg DeleteSetupAttachmentParams) (int64, error)
 	DeleteTag(ctx context.Context, arg DeleteTagParams) (int64, error)
 	DeleteTrade(ctx context.Context, arg DeleteTradeParams) (int64, error)
 	DeleteTradesForAccount(ctx context.Context, arg DeleteTradesForAccountParams) error
@@ -58,9 +62,12 @@ type Querier interface {
 	GetAlertSettings(ctx context.Context, userID string) (AlertSetting, error)
 	GetAnnualGoal(ctx context.Context, arg GetAnnualGoalParams) (AnnualGoal, error)
 	GetAttachment(ctx context.Context, arg GetAttachmentParams) (TradeAttachment, error)
+	GetCashTransactionByImportBatch(ctx context.Context, arg GetCashTransactionByImportBatchParams) (CashTransaction, error)
 	GetChecklistTemplate(ctx context.Context, userID string) (ChecklistTemplate, error)
 	GetCoachSettings(ctx context.Context) (CoachSetting, error)
+	GetCommercialFeedSettings(ctx context.Context) (CommercialFeedSetting, error)
 	GetEconomicEventsLastFetch(ctx context.Context, provider string) (string, error)
+	GetSmtpSettings(ctx context.Context) (SmtpSetting, error)
 	GetExecution(ctx context.Context, arg GetExecutionParams) (Execution, error)
 	GetExecutionByDedup(ctx context.Context, arg GetExecutionByDedupParams) (Execution, error)
 	GetFlexSyncSettings(ctx context.Context, arg GetFlexSyncSettingsParams) (FlexSyncSetting, error)
@@ -70,14 +77,17 @@ type Querier interface {
 	GetMarketBarsCache(ctx context.Context, cacheKey string) (MarketBarsCache, error)
 	GetMediaFile(ctx context.Context, arg GetMediaFileParams) (MediaFile, error)
 	GetOcrSettings(ctx context.Context) (GetOcrSettingsRow, error)
+	GetPsychologyQuestions(ctx context.Context, userID string) (PsychologyQuestionSetting, error)
 	GetPropSettings(ctx context.Context, arg GetPropSettingsParams) (PropSetting, error)
 	GetRiskRules(ctx context.Context, userID string) (RiskRule, error)
 	GetSetup(ctx context.Context, arg GetSetupParams) (Setup, error)
+	GetSetupAttachment(ctx context.Context, arg GetSetupAttachmentParams) (SetupAttachment, error)
 	GetShareLinkByToken(ctx context.Context, token string) (ShareLink, error)
 	GetTrade(ctx context.Context, arg GetTradeParams) (Trade, error)
 	GetTradeIDForExecution(ctx context.Context, executionID string) (string, error)
 	GetTradeJournal(ctx context.Context, arg GetTradeJournalParams) (TradeJournal, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
+	GetUserByGoogleSub(ctx context.Context, googleSub string) (User, error)
 	GetUserByID(ctx context.Context, id string) (User, error)
 	GetUserPreferences(ctx context.Context, userID string) (UserPreference, error)
 	IncrementShareLinkViews(ctx context.Context, id string) error
@@ -86,6 +96,7 @@ type Querier interface {
 	InsertCashTransaction(ctx context.Context, arg InsertCashTransactionParams) (CashTransaction, error)
 	InsertExecution(ctx context.Context, arg InsertExecutionParams) (Execution, error)
 	InsertMediaFile(ctx context.Context, arg InsertMediaFileParams) (MediaFile, error)
+	InsertSetupAttachment(ctx context.Context, arg InsertSetupAttachmentParams) (SetupAttachment, error)
 	InsertTrade(ctx context.Context, arg InsertTradeParams) (Trade, error)
 	LatestAccessTokenUse(ctx context.Context, tokenID string) (AccessTokenUse, error)
 	LinkTradeExecution(ctx context.Context, arg LinkTradeExecutionParams) error
@@ -104,13 +115,18 @@ type Querier interface {
 	ListEnabledAlertChannels(ctx context.Context, userID string) ([]AlertChannel, error)
 	ListEnabledAlertSettings(ctx context.Context) ([]AlertSetting, error)
 	ListEnabledFlexSyncSettings(ctx context.Context) ([]FlexSyncSetting, error)
+	ListEmailTemplates(ctx context.Context) ([]EmailTemplate, error)
 	ListExecutionsForAccount(ctx context.Context, arg ListExecutionsForAccountParams) ([]Execution, error)
 	ListExecutionsForTrade(ctx context.Context, tradeID string) ([]Execution, error)
+	ListFeedbackByUser(ctx context.Context, userID string) ([]Feedback, error)
 	ListFlexSyncSettingsForUser(ctx context.Context, userID string) ([]ListFlexSyncSettingsForUserRow, error)
+	ListAllGetFundedListings(ctx context.Context) ([]GetFundedListing, error)
+	ListPublishedGetFundedListings(ctx context.Context) ([]GetFundedListing, error)
 	ListImportBatches(ctx context.Context, userID string) ([]ImportBatch, error)
 	ListJournalNotes(ctx context.Context, arg ListJournalNotesParams) ([]JournalNote, error)
 	ListJournalRisks(ctx context.Context, userID string) ([]ListJournalRisksRow, error)
 	ListMediaFilesForUser(ctx context.Context, userID string) ([]MediaFile, error)
+	ListAttachmentsForSetup(ctx context.Context, arg ListAttachmentsForSetupParams) ([]SetupAttachment, error)
 	ListOptionExecutionDetailsForUser(ctx context.Context, userID string) ([]ListOptionExecutionDetailsForUserRow, error)
 	ListOptionExecutions(ctx context.Context) ([]Execution, error)
 	ListPropSettingsForUser(ctx context.Context, userID string) ([]PropSetting, error)
@@ -131,6 +147,8 @@ type Querier interface {
 	// symbols forever.
 	ListTradesMissingExcursion(ctx context.Context, arg ListTradesMissingExcursionParams) ([]Trade, error)
 	ListUsers(ctx context.Context) ([]User, error)
+	LinkUserGoogleSub(ctx context.Context, arg LinkUserGoogleSubParams) (User, error)
+	MarkUserEmailVerified(ctx context.Context, id string) (User, error)
 	PruneAccessTokenUses(ctx context.Context, arg PruneAccessTokenUsesParams) error
 	RecordAccessTokenUse(ctx context.Context, arg RecordAccessTokenUseParams) error
 	RevokeAccessToken(ctx context.Context, arg RevokeAccessTokenParams) (int64, error)
@@ -145,8 +163,10 @@ type Querier interface {
 	UpdateAlertChannelStatus(ctx context.Context, arg UpdateAlertChannelStatusParams) error
 	UpdateCashTransaction(ctx context.Context, arg UpdateCashTransactionParams) (CashTransaction, error)
 	UpdateExecution(ctx context.Context, arg UpdateExecutionParams) (int64, error)
+	UpdateExecutionDetails(ctx context.Context, arg UpdateExecutionDetailsParams) (int64, error)
 	UpdateExecutionContract(ctx context.Context, arg UpdateExecutionContractParams) error
 	UpdateFlexSyncStatus(ctx context.Context, arg UpdateFlexSyncStatusParams) error
+	UpdateGetFundedListing(ctx context.Context, arg UpdateGetFundedListingParams) (GetFundedListing, error)
 	UpdateJournalNote(ctx context.Context, arg UpdateJournalNoteParams) (JournalNote, error)
 	UpdateSetup(ctx context.Context, arg UpdateSetupParams) error
 	UpdateTag(ctx context.Context, arg UpdateTagParams) (int64, error)
@@ -158,13 +178,17 @@ type Querier interface {
 	UpsertAnnualGoal(ctx context.Context, arg UpsertAnnualGoalParams) (AnnualGoal, error)
 	UpsertChecklistTemplate(ctx context.Context, arg UpsertChecklistTemplateParams) (ChecklistTemplate, error)
 	UpsertCoachSettings(ctx context.Context, arg UpsertCoachSettingsParams) (CoachSetting, error)
+	UpsertCommercialFeedSettings(ctx context.Context, arg UpsertCommercialFeedSettingsParams) (CommercialFeedSetting, error)
 	UpsertEconomicEvent(ctx context.Context, arg UpsertEconomicEventParams) error
 	UpsertFlexSyncSettings(ctx context.Context, arg UpsertFlexSyncSettingsParams) (FlexSyncSetting, error)
 	UpsertInstrumentSpec(ctx context.Context, arg UpsertInstrumentSpecParams) error
 	UpsertMarketBarsCache(ctx context.Context, arg UpsertMarketBarsCacheParams) error
 	UpsertOcrSettings(ctx context.Context, arg UpsertOcrSettingsParams) (OcrSetting, error)
+	UpsertPsychologyQuestions(ctx context.Context, arg UpsertPsychologyQuestionsParams) (PsychologyQuestionSetting, error)
 	UpsertPropSettings(ctx context.Context, arg UpsertPropSettingsParams) (PropSetting, error)
 	UpsertRiskRules(ctx context.Context, arg UpsertRiskRulesParams) (RiskRule, error)
+	UpsertEmailTemplate(ctx context.Context, arg UpsertEmailTemplateParams) (EmailTemplate, error)
+	UpsertSmtpSettings(ctx context.Context, arg UpsertSmtpSettingsParams) (SmtpSetting, error)
 	UpsertTrade(ctx context.Context, arg UpsertTradeParams) error
 	UpsertTradeJournal(ctx context.Context, arg UpsertTradeJournalParams) error
 	UpsertUserPreferences(ctx context.Context, arg UpsertUserPreferencesParams) (UserPreference, error)

@@ -53,12 +53,14 @@ describe("settingsFormSchema", () => {
       riskFormToBody({
         maxRisk: "100",
         maxDaily: "",
+        maxDailyDrawdown: "250",
         maxOpen: "abc",
         riskPct: "2",
       }),
     ).toEqual({
       max_risk_per_trade: 100,
       max_daily_loss: null,
+      max_daily_drawdown: 250,
       max_open_risk: null,
       default_account_risk_pct: 2,
       max_trades_per_day: null,
@@ -71,6 +73,7 @@ describe("settingsFormSchema", () => {
       validateRiskForm({
         maxRisk: "nope",
         maxDaily: "",
+        maxDailyDrawdown: "",
         maxOpen: "",
         riskPct: "",
       }),
@@ -85,6 +88,7 @@ describe("settingsFormSchema", () => {
     const rules = {
       max_risk_per_trade: 100,
       max_daily_loss: null,
+      max_daily_drawdown: null,
       max_open_risk: null,
       default_account_risk_pct: 1,
       max_trades_per_day: null,
@@ -96,11 +100,13 @@ describe("settingsFormSchema", () => {
     ]);
     expect(availableRiskRuleKeys(rules)).toEqual([
       "max_daily_loss",
+      "max_daily_drawdown",
       "max_open_risk",
       "max_trades_per_day",
       "max_consecutive_losses",
     ]);
     expect(setRiskRuleValue(rules, "max_daily_loss", 300).max_daily_loss).toBe(300);
+    expect(setRiskRuleValue(rules, "max_daily_drawdown", 250).max_daily_drawdown).toBe(250);
     expect(formatRiskRuleValue("max_risk_per_trade", 100, "en-US")).toBe("$100");
     expect(formatRiskRuleValue("default_account_risk_pct", 1.5, "en-US")).toBe("1.5%");
   });

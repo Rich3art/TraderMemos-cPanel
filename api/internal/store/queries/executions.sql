@@ -20,6 +20,11 @@ SET side = ?,
     dedup_hash = ?
 WHERE id = ? AND user_id = ?;
 
+-- name: UpdateExecutionDetails :execrows
+UPDATE executions
+SET details = ?
+WHERE id = ? AND user_id = ?;
+
 -- name: ListExecutionsForAccount :many
 SELECT * FROM executions WHERE user_id = ? AND account_id = ? ORDER BY executed_at, id;
 

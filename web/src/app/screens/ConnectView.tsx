@@ -1,5 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Check, PenLine, RefreshCw, Upload } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Copy,
+  Download,
+  KeyRound,
+  PenLine,
+  RefreshCw,
+  Server,
+  Upload,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { AmountInput } from "@/components/AmountInput";
 import { BrokerMark } from "@/components/BrokerMark";
@@ -21,6 +32,7 @@ import { useFlexSync } from "@/lib/hooks/useFlexSync";
 import { Badge } from "@/components/reui/badge";
 import type { Account } from "@/lib/api/types";
 import { type BrokerConnectKind, type BrokerDef, findBroker, KIND_LABEL } from "@/lib/brokers";
+import { CURRENCY_OPTIONS } from "@/lib/currency";
 import { useAccounts, useCreateAccount } from "@/lib/hooks/useAccounts";
 
 function errorText(err: unknown, fallback: string): string {
@@ -34,6 +46,7 @@ function plural(count: number, noun: string): string {
 /** The steps card answers a different question per connection kind. */
 const STEPS_TITLE: Record<BrokerConnectKind, (broker: BrokerDef) => string> = {
   sync: () => "Where to find these",
+  bridge: () => "Install in MetaTrader",
   file: (broker) => `Export from ${broker.name}`,
   manual: () => "How this works",
 };
@@ -135,13 +148,19 @@ function AccountPanel({
                 />
               </Field>
               <Field label="Base currency" htmlFor="connect-account-currency">
-                <FormInput
+                <NativeSelect
                   id="connect-account-currency"
                   value={choice.currency}
                   onChange={(event) => set({ currency: event.target.value })}
-                  placeholder="USD"
                   disabled={busy}
-                />
+                  wrapperClassName="w-full"
+                >
+                  {CURRENCY_OPTIONS.map((currency) => (
+                    <NativeSelectOption key={currency.code} value={currency.code}>
+                      {currency.code} - {currency.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
               </Field>
               <Field label="Account type">
                 <NativeSelect
@@ -215,6 +234,10 @@ function BrokerSetup({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [synced, setSynced] = useState<{ inserted: number; skipped: number } | null>(null);
+  const [bridgeAccountId, setBridgeAccountId] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return window.localStorage.getItem("tradermemos.bridge.accountId");
+  });
 
   // Connect and manage used to be two surfaces that didn't know about each
   // other: revisiting /connect on an already-connected account showed a blank
@@ -302,6 +325,23 @@ function BrokerSetup({
     void run(async (accountId) => {
       onImport(accountId, broker.key);
     });
+  }
+
+  function handlePrepareBridge() {
+    void run(async (accountId) => {
+      setBridgeAccountId(accountId);
+      window.localStorage.setItem("tradermemos.bridge.accountId", accountId);
+      toast.add({ title: "MetaTrader bridge ready", description: "Install the MT4 or MT5 file." });
+    });
+  }
+
+  async function copyText(value: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.add({ title: `${label} copied` });
+    } catch {
+      toast.add({ title: "Copy failed", description: "Select the value and copy it manually." });
+    }
   }
 
   function handleManual() {
@@ -476,6 +516,115 @@ function BrokerSetup({
                     </Button>
                   )}
                 </div>
+              </div>
+            </Card>
+          ) : null}
+
+          {broker.kind === "bridge" ? (
+            <Card
+              title="MetaTrader bridge"
+              description="Run the bridge inside MT4 or MT5. It sends filled orders to this server with your access token."
+            >
+              <div className="flex flex-col gap-3">
+                {error ? <p className="text-[12px] text-destructive">{error}</p> : null}
+
+                {bridgeAccountId ? (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div className="rounded-md bg-muted/60 px-3 py-2">
+                      <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                        <Server size={12} strokeWidth={1.75} aria-hidden />
+                        Server URL
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void copyText(window.location.origin, "Server URL")}
+                        className="flex w-full items-center justify-between gap-2 text-left text-[12px] font-medium text-foreground"
+                      >
+                        <span className="truncate">{window.location.origin}</span>
+                        <Copy size={12} strokeWidth={1.75} aria-hidden className="shrink-0" />
+                      </button>
+                    </div>
+                    <div className="rounded-md bg-muted/60 px-3 py-2">
+                      <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                        <KeyRound size={12} strokeWidth={1.75} aria-hidden />
+                        Account ID
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void copyText(bridgeAccountId, "Account ID")}
+                        className="flex w-full items-center justify-between gap-2 text-left text-[12px] font-medium text-foreground"
+                      >
+                        <span className="truncate">{bridgeAccountId}</span>
+                        <Copy size={12} strokeWidth={1.75} aria-hidden className="shrink-0" />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="rounded-md bg-muted/60 px-3 py-2 text-[12px] leading-relaxed text-muted-foreground">
+                    Prepare the bridge first so MetaTrader gets the exact account ID to sync into.
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="button" onClick={handlePrepareBridge} disabled={!canAct}>
+                    {busy ? (
+                      <>
+                        <RefreshCw size={13} strokeWidth={1.5} className="animate-spin" />
+                        Preparing…
+                      </>
+                    ) : bridgeAccountId ? (
+                      <>
+                        <Check size={13} strokeWidth={1.5} />
+                        Bridge prepared
+                      </>
+                    ) : (
+                      <>
+                        <ArrowRight size={13} strokeWidth={1.5} />
+                        Prepare bridge
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!bridgeAccountId}
+                    render={
+                      bridgeAccountId ? (
+                        <a href="/metatrader-bridge/TraderMemosSync.mq5" download />
+                      ) : undefined
+                    }
+                  >
+                    <Download size={13} strokeWidth={1.5} />
+                    MT5 bridge
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!bridgeAccountId}
+                    render={
+                      bridgeAccountId ? (
+                        <a href="/metatrader-bridge/TraderMemosSync.mq4" download />
+                      ) : undefined
+                    }
+                  >
+                    <Download size={13} strokeWidth={1.5} />
+                    MT4 bridge
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={handleContinueToImport}
+                    disabled={!canAct}
+                  >
+                    Upload a statement instead
+                  </Button>
+                </div>
+
+                <p className="text-[12px] leading-relaxed text-muted-foreground">
+                  Create the token in Settings → API, then paste it into the Expert Advisor as
+                  <span className="font-medium text-foreground"> TraderMemosToken</span>. Keep the
+                  token private; revoke it from Settings if you stop using the bridge.
+                </p>
               </div>
             </Card>
           ) : null}

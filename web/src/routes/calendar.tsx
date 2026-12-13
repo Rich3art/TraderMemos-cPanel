@@ -8,7 +8,10 @@ import { normalizeFilterDate, useFilterParams, useFilters } from "@/lib/filters"
 import { useAccounts } from "@/lib/hooks/useAccounts";
 import { useDailyPnl, useEquityCurve, useSummary } from "@/lib/hooks/useAnalytics";
 import { useCash } from "@/lib/hooks/useCash";
+import { useEconomicEvents } from "@/lib/hooks/useEconomicEvents";
+import { useNotes } from "@/lib/hooks/useNotes";
 import { useTrades } from "@/lib/hooks/useTrades";
+import { useUI } from "@/lib/ui";
 
 export const Route = createFileRoute("/calendar")({
   component: CalendarPage,
@@ -52,6 +55,8 @@ function CalendarPage() {
   const filters = useFilterParams();
   const accountIds = useFilters((s) => s.accountIds);
   const tradeDateBasis = useDisplayPrefs((s) => s.tradeDateBasis);
+  const openModal = useUI((s) => s.openModal);
+  const openNoteEdit = useUI((s) => s.openNoteEdit);
   const accountsQ = useAccounts();
   const cashQ = useCash(filters);
   // All-time curve (no from/to): its points carry the running balance, which
@@ -95,6 +100,28 @@ function CalendarPage() {
     if (!selectedDay) return [];
     return tradesOnDay(scopeTradesQ.data ?? [], selectedDay, tradeDateBasis, tz);
   }, [selectedDay, scopeTradesQ.data, tradeDateBasis, tz]);
+  const selectedDayFilters = useMemo(
+    () =>
+      selectedDay
+        ? {
+            from: normalizeFilterDate(selectedDay, "start", tz) ?? selectedDay,
+            to: normalizeFilterDate(selectedDay, "end", tz) ?? selectedDay,
+          }
+        : null,
+    [selectedDay, tz],
+  );
+  const notesQ = useNotes(
+    selectedDayFilters ?? {
+      from: range.from ?? "",
+      to: range.to ?? "",
+    },
+  );
+  const eventsQ = useEconomicEvents(
+    selectedDayFilters ?? {
+      from: range.from ?? "",
+      to: range.to ?? "",
+    },
+  );
 
   const accounts = accountsQ.data ?? [];
   const currency = accountBaseCurrency(accounts, accountIds);
@@ -160,9 +187,30 @@ function CalendarPage() {
         dayTrades={dayTrades}
         dayTradesLoading={Boolean(selectedDay) && scopeTradesQ.isLoading}
         dayTradesError={Boolean(selectedDay) && scopeTradesQ.isError}
+        dayNotes={selectedDay ? (notesQ.data ?? []) : []}
+        dayNotesLoading={Boolean(selectedDay) && notesQ.isLoading}
+        dayNotesError={Boolean(selectedDay) && notesQ.isError}
+        dayEvents={selectedDay ? (eventsQ.data ?? []) : []}
+        dayEventsLoading={Boolean(selectedDay) && eventsQ.isLoading}
+        dayEventsError={Boolean(selectedDay) && eventsQ.isError}
         currency={currency}
         onSelectTrade={(t) => setSelectedTradeId(t.id)}
         onOpenDayReview={(day) => void navigate({ to: "/day/$date", params: { date: day } })}
+        onOpenSessionPlan={(day) =>
+          void navigate({ to: "/playbook", search: { tab: "session-plan", date: day } })
+        }
+        onNewTrade={() => openModal("new-trade")}
+        onNewNote={() => {
+          const day = selectedDay ?? new Date().toISOString().slice(0, 10);
+          openNoteEdit({
+            id: "",
+            type: "daily_log",
+            occurredAt: day,
+            title: "",
+            body: "",
+            symbols: [],
+          });
+        }}
       />
       <TradeDetailSheet tradeId={selectedTradeId} onClose={() => setSelectedTradeId(null)} />
     </>

@@ -12,7 +12,6 @@ import { fmtDate, fmtMoney, fmtTime } from "@/lib/format";
 import { COMPACT_VIEWPORT, useMediaQuery } from "@/lib/hooks/use-mobile";
 import { intlLocale } from "@/lib/locale";
 
-/** Same calendar day → a row only needs a clock time, not a full date. */
 function sameDay(a: string, b: string): boolean {
   return a.slice(0, 10) === b.slice(0, 10);
 }
@@ -21,13 +20,11 @@ function fmtQty(qty: number): string {
   return qty.toFixed(qty % 1 === 0 ? 0 : 2);
 }
 
-/** A fill plus the position it left behind. */
 interface FillRow {
   fill: Execution;
   position: number;
 }
 
-/** Position held after each fill, signed by the trade's own direction. */
 function fillRows(fills: readonly Execution[], direction: string): FillRow[] {
   const longTrade = direction === "long";
   let pos = 0;
@@ -38,20 +35,17 @@ function fillRows(fills: readonly Execution[], direction: string): FillRow[] {
   });
 }
 
-/**
- * How the position was actually built and taken off.
- *
- * Runs on the shared `DataTable` rather than a bespoke list, so it inherits the
- * trade log's chrome — bordered container, hairline header and row rules, the
- * `bg-accent` row hover, right-aligned numerics — instead of inventing a second
- * table style for one card. The running position column is the part the log
- * can't show: three adds before the exit reads as averaging down.
- */
 export function TradeExecutionsCard({ trade }: { trade: TradeDetail }) {
   usePrivacyMode();
   const locale = intlLocale();
   const currency = trade.pnl_currency;
-  // Same split the trade log uses: phone gets Item rows, wider gets the table.
+  const price = (value: number | null) =>
+    value == null
+      ? "-"
+      : value.toLocaleString(locale, {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 8,
+        });
   const compact = useMediaQuery(COMPACT_VIEWPORT);
 
   const fills = useMemo(
@@ -62,8 +56,6 @@ export function TradeExecutionsCard({ trade }: { trade: TradeDetail }) {
   const singleDay =
     fills.length > 0 && fills.every((f) => sameDay(f.executed_at, fills[0]!.executed_at));
   const totalFees = fills.reduce((sum, f) => sum + f.fees + f.commission, 0);
-  // Running position only tells a story on a scaled trade — on a plain in-and-out
-  // it prints the size then zero, which nobody needs a column for.
   const scaled = fills.length > 2;
 
   const columns = useMemo<ColumnDef<FillRow>[]>(() => {
@@ -87,7 +79,7 @@ export function TradeExecutionsCard({ trade }: { trade: TradeDetail }) {
       {
         id: "price",
         header: "Price",
-        cell: ({ row }) => fmtMoney(row.original.fill.price, currency, locale),
+        cell: ({ row }) => price(row.original.fill.price),
         meta: { align: "right", headerTitle: "Fill price", minWidth: 80 },
       },
       {
@@ -95,11 +87,11 @@ export function TradeExecutionsCard({ trade }: { trade: TradeDetail }) {
         header: "Value",
         cell: ({ row }) => {
           const f = row.original.fill;
-          return fmtMoney(f.quantity * f.price * (f.multiplier || 1), currency, locale);
+          return price(f.quantity * f.price * (f.multiplier || 1));
         },
         meta: {
           align: "right",
-          headerTitle: "Qty × price × contract multiplier",
+          headerTitle: "Qty x price x contract multiplier",
           minWidth: 96,
         },
       },
@@ -111,7 +103,7 @@ export function TradeExecutionsCard({ trade }: { trade: TradeDetail }) {
           return fee > 0 ? (
             fmtMoney(fee, currency, locale)
           ) : (
-            <span className="text-muted-foreground">—</span>
+            <span className="text-muted-foreground">-</span>
           );
         },
         meta: { align: "right", minWidth: 80 },
@@ -138,7 +130,7 @@ export function TradeExecutionsCard({ trade }: { trade: TradeDetail }) {
     });
 
     return defs;
-  }, [currency, locale, scaled, singleDay]);
+  }, [currency, locale, price, scaled, singleDay]);
 
   return (
     <Card
@@ -173,7 +165,7 @@ export function TradeExecutionsCard({ trade }: { trade: TradeDetail }) {
                         {fill.side === "buy" ? "BUY" : "SELL"}
                       </Pill>
                       <span className="text-[15px] font-semibold tabular-nums text-foreground">
-                        {fmtQty(fill.quantity)} @ {fmtMoney(fill.price, currency, locale)}
+                        {fmtQty(fill.quantity)} @ {price(fill.price)}
                       </span>
                     </span>
                     <span className="shrink-0 text-[13px] tabular-nums whitespace-nowrap text-muted-foreground">
@@ -183,11 +175,7 @@ export function TradeExecutionsCard({ trade }: { trade: TradeDetail }) {
                     </span>
                   </div>
                   <p className="m-0 text-[12px] tabular-nums text-muted-foreground">
-                    {fmtMoney(
-                      fill.quantity * fill.price * (fill.multiplier || 1),
-                      currency,
-                      locale,
-                    )}
+                    {price(fill.quantity * fill.price * (fill.multiplier || 1))}
                     {fee > 0 ? ` · ${fmtMoney(fee, currency, locale)} fee` : ""}
                     {scaled ? ` · ${fmtQty(position)} held` : ""}
                   </p>

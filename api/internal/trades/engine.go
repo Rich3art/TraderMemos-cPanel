@@ -1,6 +1,7 @@
 package trades
 
 import (
+	"math"
 	"sort"
 	"time"
 
@@ -19,6 +20,7 @@ type Execution struct {
 	ExecutedAt     time.Time
 	Multiplier     float64 // 1 stock, 100 option, tick-derived for futures
 	LotKey         string  // optional; isolates overlapping same-symbol round-trips
+	BrokerProfit   *float64
 }
 
 type Trade struct {
@@ -111,6 +113,8 @@ type openState struct {
 	exitNotional       float64
 	exitQty            float64
 	feesTotal          float64
+	brokerGross        float64
+	hasBrokerGross     bool
 	openedAt           time.Time
 	execIDs            []string
 	lastMult           float64 // multiplier of the most recent fill; used for P&L
@@ -156,6 +160,10 @@ func (s *openState) reduce(f Execution, closeQty, mult float64) {
 	s.exitNotional += f.Price * closeQty
 	s.exitQty += closeQty
 	s.feesTotal += f.Fees + f.Commission
+	if f.BrokerProfit != nil {
+		s.brokerGross += *f.BrokerProfit
+		s.hasBrokerGross = true
+	}
 	s.execIDs = append(s.execIDs, f.ID)
 	if s.position > 0 {
 		s.position -= closeQty
@@ -179,15 +187,19 @@ func (s *openState) finalize(closedAt time.Time) Trade {
 	gross := money.Round2((avgExit - avgEntry) * s.exitQty * dirSign * mult)
 	net := money.Round2(gross - s.feesTotal)
 	ret := 0.0
-	if base := avgEntry * s.exitQty * mult; base != 0 {
-		ret = money.Round2(net / base * 100)
+	if s.hasBrokerGross {
+		net = money.Round2(s.brokerGross)
+		gross = money.Round2(net + s.feesTotal)
+	}
+	if avgEntry != 0 {
+		ret = roundPct((avgExit - avgEntry) / avgEntry * dirSign * 100)
 	}
 	secs := int64(closedAt.Sub(s.openedAt).Seconds())
 	return Trade{
 		Symbol: s.symbol, InstrumentType: s.instrument, Direction: s.direction,
 		Status: "closed", OpenedAt: s.openedAt, ClosedAt: &closedAt,
-		QtyOpened: s.qtyOpened, QtyRemaining: 0, AvgEntryPrice: money.Round2(avgEntry),
-		AvgExitPrice: f64(money.Round2(avgExit)), GrossPnl: f64(gross),
+		QtyOpened: s.qtyOpened, QtyRemaining: 0, AvgEntryPrice: roundPrice(avgEntry),
+		AvgExitPrice: f64(roundPrice(avgExit)), GrossPnl: f64(gross),
 		FeesTotal: money.Round2(s.feesTotal), NetPnl: f64(net), ReturnPct: f64(ret),
 		TimeInTradeSecs: &secs, ExecutionIDs: s.execIDs,
 	}
@@ -198,13 +210,21 @@ func (s *openState) finalizeOpen() Trade {
 	return Trade{
 		Symbol: s.symbol, InstrumentType: s.instrument, Direction: s.direction,
 		Status: "open", OpenedAt: s.openedAt, QtyOpened: s.qtyOpened,
-		QtyRemaining: money.Round2(abs(s.position)),
-		AvgEntryPrice: money.Round2(avgEntry), FeesTotal: money.Round2(s.feesTotal),
+		QtyRemaining:  money.Round2(abs(s.position)),
+		AvgEntryPrice: roundPrice(avgEntry), FeesTotal: money.Round2(s.feesTotal),
 		ExecutionIDs: s.execIDs,
 	}
 }
 
 func f64(v float64) *float64 { return &v }
+
+func roundPrice(v float64) float64 {
+	return math.Round(v*100000000) / 100000000
+}
+
+func roundPct(v float64) float64 {
+	return math.Round(v*100) / 100
+}
 
 func abs(v float64) float64 {
 	if v < 0 {

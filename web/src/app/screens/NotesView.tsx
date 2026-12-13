@@ -46,11 +46,20 @@ export interface NotesViewProps {
 }
 
 type TypeFilter = "all" | JournalNoteType;
+type NotesTab = "all" | "daily_logs";
+type DailyLogPeriod = "7d" | "30d" | "month" | "custom" | "all";
+
+interface DailyLogRange {
+  period: DailyLogPeriod;
+  from: string;
+  to: string;
+}
 
 const TYPE_OPTS: SegmentOption[] = [
   { value: "all", label: "All" },
   { value: "note", label: "Notes" },
   { value: "daily_log", label: "Logs" },
+  { value: "session_plan", label: "Plans" },
 ];
 
 const LAYOUT_OPTS: SegmentOption[] = [
@@ -74,6 +83,19 @@ const LAYOUT_OPTS: SegmentOption[] = [
   },
 ];
 
+const NOTES_TAB_OPTS: SegmentOption[] = [
+  { value: "all", label: "All notes" },
+  { value: "daily_logs", label: "Daily logs" },
+];
+
+const DAILY_LOG_PERIOD_OPTS: SegmentOption[] = [
+  { value: "7d", label: "7D" },
+  { value: "30d", label: "30D" },
+  { value: "month", label: "Month" },
+  { value: "custom", label: "Custom" },
+  { value: "all", label: "All" },
+];
+
 const menuTriggerClass = cn(
   "flex size-8 cursor-pointer items-center justify-center rounded-md",
   "text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
@@ -83,6 +105,46 @@ const menuTriggerClass = cn(
 function localIsoDay(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function addDays(d: Date, days: number): Date {
+  const out = new Date(d);
+  out.setDate(out.getDate() + days);
+  return out;
+}
+
+function defaultDailyLogRange(): DailyLogRange {
+  const today = new Date();
+  return {
+    period: "30d",
+    from: localIsoDay(addDays(today, -29)),
+    to: localIsoDay(today),
+  };
+}
+
+function rangeForPeriod(period: DailyLogPeriod, previous: DailyLogRange): DailyLogRange {
+  const today = new Date();
+  if (period === "7d") {
+    return { period, from: localIsoDay(addDays(today, -6)), to: localIsoDay(today) };
+  }
+  if (period === "30d") {
+    return { period, from: localIsoDay(addDays(today, -29)), to: localIsoDay(today) };
+  }
+  if (period === "month") {
+    const first = new Date(today.getFullYear(), today.getMonth(), 1);
+    return { period, from: localIsoDay(first), to: localIsoDay(today) };
+  }
+  if (period === "all") {
+    return { period, from: "", to: "" };
+  }
+  return { ...previous, period };
+}
+
+function isWithinDailyLogRange(note: JournalNote, range: DailyLogRange): boolean {
+  if (note.type !== "daily_log") return false;
+  if (range.from && note.occurred_at < range.from) return false;
+  if (range.to && note.occurred_at > range.to) return false;
+  return true;
 }
 
 /** Constructing Intl.DateTimeFormat is ~100× the cost of formatting — reuse per locale. */
@@ -344,8 +406,12 @@ export function NotesView({ notes, loading, error, onDelete }: NotesViewProps) {
   const setLayout = useNotesPrefs((s) => s.setLayout);
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [activeTab, setActiveTab] = useState<NotesTab>("all");
+  const [dailyLogRange, setDailyLogRange] = useState<DailyLogRange>(() => defaultDailyLogRange());
   // Keeps typing responsive: the input updates immediately, filtering lags a frame.
   const deferredQuery = useDeferredValue(query);
+
+  const dailyLogTotal = useMemo(() => notes.filter((note) => note.type === "daily_log").length, [notes]);
 
   const sorted = useMemo(
     () =>
@@ -363,10 +429,11 @@ export function NotesView({ notes, loading, error, onDelete }: NotesViewProps) {
     const q = deferredQuery.trim().toLowerCase();
     return sorted.filter(
       (r) =>
+        (activeTab !== "daily_logs" || isWithinDailyLogRange(r.note, dailyLogRange)) &&
         (typeFilter === "all" || (r.note.type ?? "note") === typeFilter) &&
         (!q || r.search.includes(q)),
     );
-  }, [sorted, typeFilter, deferredQuery]);
+  }, [sorted, activeTab, dailyLogRange, typeFilter, deferredQuery]);
 
   const locale = intlLocale();
   // Consecutive-run grouping — `visible` is already date-desc, so buckets stay in order.
@@ -381,7 +448,17 @@ export function NotesView({ notes, loading, error, onDelete }: NotesViewProps) {
     return out;
   }, [visible, locale]);
 
-  const filtered = query.trim().length > 0 || typeFilter !== "all";
+  const filtered = query.trim().length > 0 || typeFilter !== "all" || activeTab !== "all";
+
+  function changeTab(tab: NotesTab) {
+    setActiveTab(tab);
+    if (tab === "daily_logs") setTypeFilter("daily_log");
+    else setTypeFilter("all");
+  }
+
+  function updateDailyLogPeriod(period: DailyLogPeriod) {
+    setDailyLogRange((prev) => rangeForPeriod(period, prev));
+  }
 
   function openNote(note: JournalNote) {
     openNoteEdit({
@@ -420,7 +497,22 @@ export function NotesView({ notes, loading, error, onDelete }: NotesViewProps) {
 
         {/* Toolbar row — search anchors left, view controls right; wraps cleanly. */}
         {notes.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <SegmentedControl
+                ariaLabel="Notes section"
+                size="xs"
+                options={NOTES_TAB_OPTS}
+                value={activeTab}
+                onChange={(v) => changeTab(v as NotesTab)}
+              />
+              {activeTab === "daily_logs" ? (
+                <span className="text-[11px] font-medium tabular-nums text-muted-foreground">
+                  {dailyLogTotal} total daily logs
+                </span>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
             <InputGroup className="h-8.5 w-full sm:h-7.5 sm:w-72">
               <InputGroupAddon>
                 <Search size={14} strokeWidth={1.75} aria-hidden />
@@ -441,13 +533,15 @@ export function NotesView({ notes, loading, error, onDelete }: NotesViewProps) {
               ) : null}
             </InputGroup>
             <div className="flex flex-1 items-center justify-end gap-2">
-              <SegmentedControl
-                ariaLabel="Filter notes by type"
-                size="xs"
-                options={TYPE_OPTS}
-                value={typeFilter}
-                onChange={(v) => setTypeFilter(v as TypeFilter)}
-              />
+              {activeTab === "all" ? (
+                <SegmentedControl
+                  ariaLabel="Filter notes by type"
+                  size="xs"
+                  options={TYPE_OPTS}
+                  value={typeFilter}
+                  onChange={(v) => setTypeFilter(v as TypeFilter)}
+                />
+              ) : null}
               <SegmentedControl
                 ariaLabel="Notes layout"
                 size="xs"
@@ -456,6 +550,47 @@ export function NotesView({ notes, loading, error, onDelete }: NotesViewProps) {
                 onChange={(v) => setLayout(v as NotesLayout)}
               />
             </div>
+          </div>
+            {activeTab === "daily_logs" ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/40 p-2">
+                <span className="text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
+                  Period
+                </span>
+                <SegmentedControl
+                  ariaLabel="Daily log period"
+                  size="xs"
+                  options={DAILY_LOG_PERIOD_OPTS}
+                  value={dailyLogRange.period}
+                  onChange={(v) => updateDailyLogPeriod(v as DailyLogPeriod)}
+                />
+                <label className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                  From
+                  <input
+                    type="date"
+                    aria-label="Daily logs from date"
+                    className="h-7 rounded-md border border-input bg-background px-2 text-[12px] text-foreground outline-none focus-visible:outline-2 focus-visible:outline-ring"
+                    value={dailyLogRange.from}
+                    disabled={dailyLogRange.period === "all"}
+                    onChange={(e) =>
+                      setDailyLogRange((prev) => ({ ...prev, period: "custom", from: e.target.value }))
+                    }
+                  />
+                </label>
+                <label className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                  To
+                  <input
+                    type="date"
+                    aria-label="Daily logs to date"
+                    className="h-7 rounded-md border border-input bg-background px-2 text-[12px] text-foreground outline-none focus-visible:outline-2 focus-visible:outline-ring"
+                    value={dailyLogRange.to}
+                    disabled={dailyLogRange.period === "all"}
+                    onChange={(e) =>
+                      setDailyLogRange((prev) => ({ ...prev, period: "custom", to: e.target.value }))
+                    }
+                  />
+                </label>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </header>
@@ -495,7 +630,8 @@ export function NotesView({ notes, loading, error, onDelete }: NotesViewProps) {
               variant="outline"
               onClick={() => {
                 setQuery("");
-                setTypeFilter("all");
+                if (activeTab === "all") setTypeFilter("all");
+                else setDailyLogRange(defaultDailyLogRange());
               }}
             >
               Clear filters

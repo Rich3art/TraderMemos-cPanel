@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import { fetchApiHealth } from "./hooks/useApiHealth";
-import { fetchLatestRelease, isNewerVersion, type GitHubRelease } from "./releases";
 import { APP_VERSION } from "./version";
+
+export type RemoteRelease = null;
 
 export type SerwistLike = {
   register: (opts?: { immediate?: boolean }) => Promise<ServiceWorkerRegistration | undefined>;
@@ -13,7 +14,7 @@ export type SerwistLike = {
 export type UpdateSnapshot = {
   webVersion: string;
   apiVersion: string | null;
-  latest: GitHubRelease | null;
+  latest: RemoteRelease | null;
   webBehind: boolean;
   apiBehind: boolean;
   releaseNewer: boolean;
@@ -24,7 +25,7 @@ type AppUpdateState = {
   swReady: boolean;
   checking: boolean;
   lastCheckedAt: number | null;
-  remote: GitHubRelease | null;
+  remote: RemoteRelease | null;
   apiVersion: string | null;
   webBehind: boolean;
   apiBehind: boolean;
@@ -71,11 +72,6 @@ function writeDismissedSignature(signature: string) {
   } catch {
     // storage unavailable — dismissal lasts for the session only
   }
-}
-
-function computeBehind(latest: string | null | undefined, current: string | null | undefined) {
-  if (!latest || !current) return false;
-  return isNewerVersion(latest, current);
 }
 
 /** Web and API report different versions — the deployment is out of sync. */
@@ -126,24 +122,18 @@ export const useAppUpdate = create<AppUpdateState>((set, get) => ({
     try {
       await serwistRef?.update();
 
-      const [remote, health] = await Promise.all([
-        fetchLatestRelease(),
-        fetchApiHealth().catch(() => null),
-      ]);
+      const health = await fetchApiHealth().catch(() => null);
 
       const apiVersion = health?.version ?? null;
-      const latestVersion = remote?.version ?? null;
-      const webBehind = computeBehind(latestVersion, APP_VERSION);
-      const apiBehind = computeBehind(latestVersion, apiVersion);
       const versionMismatch = computeVersionMismatch(apiVersion, APP_VERSION);
 
       set({
-        remote,
+        remote: null,
         apiVersion,
-        webBehind,
-        apiBehind,
+        webBehind: false,
+        apiBehind: false,
         versionMismatch,
-        remoteNewer: webBehind,
+        remoteNewer: false,
         lastCheckedAt: Date.now(),
         checking: false,
       });

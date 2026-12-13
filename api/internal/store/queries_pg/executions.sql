@@ -20,6 +20,11 @@ SET side = $1,
     dedup_hash = $7
 WHERE id = $8 AND user_id = $9;
 
+-- name: UpdateExecutionDetails :execrows
+UPDATE executions
+SET details = $1
+WHERE id = $2 AND user_id = $3;
+
 -- name: ListExecutionsForAccount :many
 SELECT * FROM executions WHERE user_id = $1 AND account_id = $2 ORDER BY executed_at, id;
 

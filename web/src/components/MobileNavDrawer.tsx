@@ -8,15 +8,16 @@ import { DateRangePicker } from "./DateRangePicker";
 import { DisplayCurrencySelect } from "./HeaderBar";
 import { ToolsPopover } from "./ToolsPopover";
 import { Button } from "./ui/button";
-import { useAppUpdate } from "@/lib/appUpdate";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/cn";
-import { accountBaseCurrency, useDisplayPrefs } from "@/lib/displayPrefs";
+import { accountBaseCurrency } from "@/lib/displayPrefs";
 import { useFilters } from "@/lib/filters";
 import { useAccounts } from "@/lib/hooks/useAccounts";
+import { useMe } from "@/lib/hooks/useMe";
 import { useLocale } from "@/i18n";
 import { navLabel } from "@/lib/locale";
 import { CREATE_ACTIONS, isRouteActive, PRIMARY_NAV, SECONDARY_NAV } from "@/lib/navItems";
+import { canOpenRoute } from "@/lib/permissions";
 import { useUI } from "@/lib/ui";
 
 function NavRow({
@@ -121,7 +122,12 @@ function AccountSection({ onNavigate }: { onNavigate: () => void }) {
         .toUpperCase() ?? "")
     : "";
   const toggleAccount = (id: string) => {
-    const next = selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id];
+    const isSelected = selected.includes(id);
+    if (!isSelected && selected.length === 1) {
+      setAccounts([id]);
+      return;
+    }
+    const next = isSelected ? selected.filter((x) => x !== id) : [...selected, id];
     setAccounts(next);
   };
 
@@ -196,13 +202,13 @@ export function MobileNavDrawer() {
   const open = useUI((s) => s.mobileNavOpen);
   const closeMobileNav = useUI((s) => s.closeMobileNav);
   const openModal = useUI((s) => s.openModal);
+  const me = useMe();
   const label = (key: Parameters<typeof navLabel>[1]) => navLabel(locale, key);
-  // Mirrors the settings-rail dot in AppNav — see the comment there.
-  const updateAttention = useAppUpdate(
-    (s) => s.swReady || s.webBehind || s.apiBehind || s.versionMismatch,
+  const reportNav = PRIMARY_NAV.filter(
+    (item) => item.to === "/reports" && canOpenRoute(me.data, item.to),
   );
-  const updateNotices = useDisplayPrefs((s) => s.updateNotices);
-
+  const secondaryNav = SECONDARY_NAV.filter((item) => canOpenRoute(me.data, item.to));
+  const showSettings = canOpenRoute(me.data, "/settings");
   function runAction(fn: () => void) {
     closeMobileNav();
     fn();
@@ -229,7 +235,7 @@ export function MobileNavDrawer() {
           <div className="my-2 h-px bg-border" aria-hidden />
 
           <SectionLabel>More</SectionLabel>
-          {PRIMARY_NAV.filter((item) => item.to === "/reports").map((item) => (
+          {reportNav.map((item) => (
             <NavRow
               key={item.to}
               to={item.to}
@@ -239,7 +245,7 @@ export function MobileNavDrawer() {
               onNavigate={closeMobileNav}
             />
           ))}
-          {SECONDARY_NAV.map((item) => (
+          {secondaryNav.map((item) => (
             <NavRow
               key={item.to}
               to={item.to}
@@ -249,14 +255,15 @@ export function MobileNavDrawer() {
               onNavigate={closeMobileNav}
             />
           ))}
+          {showSettings ? (
           <NavRow
             to="/settings"
             label={label("settings")}
             icon={Settings}
             active={isRouteActive(pathname, "/settings")}
-            dot={updateNotices && updateAttention}
             onNavigate={closeMobileNav}
           />
+          ) : null}
 
           <div className="my-2 h-px bg-border" aria-hidden />
 

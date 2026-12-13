@@ -33,14 +33,15 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (id, email, password_hash, is_admin) VALUES (?, ?, ?, ?) RETURNING id, email, password_hash, totp_secret, created_at, is_admin
+INSERT INTO users (id, email, password_hash, is_admin, email_verified) VALUES (?, ?, ?, ?, ?) RETURNING id, email, password_hash, totp_secret, created_at, is_admin, email_verified, google_sub
 `
 
 type CreateUserParams struct {
-	ID           string `json:"id"`
-	Email        string `json:"email"`
-	PasswordHash string `json:"password_hash"`
-	IsAdmin      int64  `json:"is_admin"`
+	ID            string `json:"id"`
+	Email         string `json:"email"`
+	PasswordHash  string `json:"password_hash"`
+	IsAdmin       int64  `json:"is_admin"`
+	EmailVerified int64  `json:"email_verified"`
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
@@ -49,6 +50,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		arg.Email,
 		arg.PasswordHash,
 		arg.IsAdmin,
+		arg.EmailVerified,
 	)
 	var i User
 	err := row.Scan(
@@ -58,6 +60,8 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.TotpSecret,
 		&i.CreatedAt,
 		&i.IsAdmin,
+		&i.EmailVerified,
+		&i.GoogleSub,
 	)
 	return i, err
 }
@@ -75,7 +79,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id string) (int64, error) {
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, password_hash, totp_secret, created_at, is_admin FROM users WHERE email = ?
+SELECT id, email, password_hash, totp_secret, created_at, is_admin, email_verified, google_sub FROM users WHERE email = ?
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -88,12 +92,14 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.TotpSecret,
 		&i.CreatedAt,
 		&i.IsAdmin,
+		&i.EmailVerified,
+		&i.GoogleSub,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, password_hash, totp_secret, created_at, is_admin FROM users WHERE id = ?
+SELECT id, email, password_hash, totp_secret, created_at, is_admin, email_verified, google_sub FROM users WHERE id = ?
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
@@ -106,12 +112,34 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 		&i.TotpSecret,
 		&i.CreatedAt,
 		&i.IsAdmin,
+		&i.EmailVerified,
+		&i.GoogleSub,
+	)
+	return i, err
+}
+
+const getUserByGoogleSub = `-- name: GetUserByGoogleSub :one
+SELECT id, email, password_hash, totp_secret, created_at, is_admin, email_verified, google_sub FROM users WHERE google_sub = ? AND google_sub <> ''
+`
+
+func (q *Queries) GetUserByGoogleSub(ctx context.Context, googleSub string) (User, error) {
+	row := q.db.QueryRowContext(ctx, getUserByGoogleSub, googleSub)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.TotpSecret,
+		&i.CreatedAt,
+		&i.IsAdmin,
+		&i.EmailVerified,
+		&i.GoogleSub,
 	)
 	return i, err
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, email, password_hash, totp_secret, created_at, is_admin FROM users ORDER BY created_at ASC
+SELECT id, email, password_hash, totp_secret, created_at, is_admin, email_verified, google_sub FROM users ORDER BY created_at ASC
 `
 
 func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
@@ -130,6 +158,8 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 			&i.TotpSecret,
 			&i.CreatedAt,
 			&i.IsAdmin,
+			&i.EmailVerified,
+			&i.GoogleSub,
 		); err != nil {
 			return nil, err
 		}
@@ -145,7 +175,7 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 }
 
 const setUserAdmin = `-- name: SetUserAdmin :one
-UPDATE users SET is_admin = ? WHERE id = ? RETURNING id, email, password_hash, totp_secret, created_at, is_admin
+UPDATE users SET is_admin = ? WHERE id = ? RETURNING id, email, password_hash, totp_secret, created_at, is_admin, email_verified, google_sub
 `
 
 type SetUserAdminParams struct {
@@ -163,12 +193,59 @@ func (q *Queries) SetUserAdmin(ctx context.Context, arg SetUserAdminParams) (Use
 		&i.TotpSecret,
 		&i.CreatedAt,
 		&i.IsAdmin,
+		&i.EmailVerified,
+		&i.GoogleSub,
+	)
+	return i, err
+}
+
+const markUserEmailVerified = `-- name: MarkUserEmailVerified :one
+UPDATE users SET email_verified = 1 WHERE id = ? RETURNING id, email, password_hash, totp_secret, created_at, is_admin, email_verified, google_sub
+`
+
+func (q *Queries) MarkUserEmailVerified(ctx context.Context, id string) (User, error) {
+	row := q.db.QueryRowContext(ctx, markUserEmailVerified, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.TotpSecret,
+		&i.CreatedAt,
+		&i.IsAdmin,
+		&i.EmailVerified,
+		&i.GoogleSub,
+	)
+	return i, err
+}
+
+const linkUserGoogleSub = `-- name: LinkUserGoogleSub :one
+UPDATE users SET google_sub = ?, email_verified = 1 WHERE id = ? RETURNING id, email, password_hash, totp_secret, created_at, is_admin, email_verified, google_sub
+`
+
+type LinkUserGoogleSubParams struct {
+	GoogleSub string `json:"google_sub"`
+	ID        string `json:"id"`
+}
+
+func (q *Queries) LinkUserGoogleSub(ctx context.Context, arg LinkUserGoogleSubParams) (User, error) {
+	row := q.db.QueryRowContext(ctx, linkUserGoogleSub, arg.GoogleSub, arg.ID)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.TotpSecret,
+		&i.CreatedAt,
+		&i.IsAdmin,
+		&i.EmailVerified,
+		&i.GoogleSub,
 	)
 	return i, err
 }
 
 const updateUserPassword = `-- name: UpdateUserPassword :one
-UPDATE users SET password_hash = ? WHERE id = ? RETURNING id, email, password_hash, totp_secret, created_at, is_admin
+UPDATE users SET password_hash = ? WHERE id = ? RETURNING id, email, password_hash, totp_secret, created_at, is_admin, email_verified, google_sub
 `
 
 type UpdateUserPasswordParams struct {
@@ -186,12 +263,14 @@ func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPassword
 		&i.TotpSecret,
 		&i.CreatedAt,
 		&i.IsAdmin,
+		&i.EmailVerified,
+		&i.GoogleSub,
 	)
 	return i, err
 }
 
 const updateUserTotpSecret = `-- name: UpdateUserTotpSecret :one
-UPDATE users SET totp_secret = ? WHERE id = ? RETURNING id, email, password_hash, totp_secret, created_at, is_admin
+UPDATE users SET totp_secret = ? WHERE id = ? RETURNING id, email, password_hash, totp_secret, created_at, is_admin, email_verified, google_sub
 `
 
 type UpdateUserTotpSecretParams struct {
@@ -209,6 +288,8 @@ func (q *Queries) UpdateUserTotpSecret(ctx context.Context, arg UpdateUserTotpSe
 		&i.TotpSecret,
 		&i.CreatedAt,
 		&i.IsAdmin,
+		&i.EmailVerified,
+		&i.GoogleSub,
 	)
 	return i, err
 }

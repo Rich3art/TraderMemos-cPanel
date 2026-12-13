@@ -83,7 +83,7 @@ func main() {
 	}
 	var econSvc *econdata.Service
 	if cfg.EconCalendarEnabled {
-		econProvider := econdata.NewFairEconomyProvider(cfg.EconCalendarFeedURL)
+		econProvider := econdata.NewProvider(cfg.EconCalendarProvider, cfg.EconCalendarFeedURL)
 		econSvc = econdata.NewService(q, econProvider)
 		if cfg.EconCalendarRefreshMin > 0 {
 			econSvc.TTL = time.Duration(cfg.EconCalendarRefreshMin) * time.Minute
@@ -119,27 +119,31 @@ func main() {
 	tradesSvc := trades.NewService(q)
 	tradesSvc.AfterRegroup = func(userID, _ string) { alertsSvc.TradeWritten(userID) }
 	s := api.New(api.Deps{
-		JWTSecret:         cfg.JWTSecret,
-		JWT:               jwt,
-		Auth:              auth.NewService(q, jwt, cfg.AllowRegistration),
-		Store:             q,
-		Trades:            tradesSvc,
-		Alerts:            alertsSvc,
-		Logger:            logger,
-		Storage:           storage.NewLocalDisk(attachDir),
-		AttachMaxBytes:    cfg.AttachMaxBytes,
-		ImportMaxBytes:    cfg.ImportMaxBytes,
-		OCRMaxBytes:       cfg.OCRMaxBytes,
-		Market:            marketSvc,
-		Econ:              econSvc,
-		OCR:               ocrSvc,
-		CoachDefaults:     coachDefaults,
-		FlexClient:        flexClient,
-		CORSOrigins:       cfg.CORSOrigins,
-		AuthRateLimit:     2, // 2 req/s per IP on auth + setup + public share
-		ShareLinksEnabled: cfg.ShareLinksEnabled,
-		PublicWebURL:      cfg.PublicWebURL,
-		Driver:            cfg.Driver,
+		JWTSecret:               cfg.JWTSecret,
+		JWT:                     jwt,
+		Auth:                    auth.NewService(q, jwt, cfg.AllowRegistration),
+		DB:                      conn,
+		Store:                   q,
+		Trades:                  tradesSvc,
+		Alerts:                  alertsSvc,
+		Logger:                  logger,
+		Storage:                 storage.NewLocalDisk(attachDir),
+		AttachMaxBytes:          cfg.AttachMaxBytes,
+		ImportMaxBytes:          cfg.ImportMaxBytes,
+		OCRMaxBytes:             cfg.OCRMaxBytes,
+		Market:                  marketSvc,
+		Econ:                    econSvc,
+		OCR:                     ocrSvc,
+		CoachDefaults:           coachDefaults,
+		FlexClient:              flexClient,
+		CORSOrigins:             cfg.CORSOrigins,
+		AuthRateLimit:           2, // 2 req/s per IP on auth + setup + public share
+		ShareLinksEnabled:       cfg.ShareLinksEnabled,
+		PublicWebURL:            cfg.PublicWebURL,
+		GoogleOAuthClientID:     cfg.GoogleOAuthClientID,
+		GoogleOAuthClientSecret: cfg.GoogleOAuthClientSecret,
+		GoogleOAuthRedirectURL:  cfg.GoogleOAuthRedirectURL,
+		Driver:                  cfg.Driver,
 		Features: map[string]bool{
 			"market_data":     cfg.MarketDataEnabled,
 			"econ_calendar":   cfg.EconCalendarEnabled,
@@ -172,6 +176,20 @@ func main() {
 			runner.Register(jobs.NewAlertScan(
 				q, alertsSvc,
 				time.Duration(cfg.JobAlertsIntervalMin)*time.Minute,
+				logger,
+			))
+		}
+		if cfg.JobAnalyticsEmailIntervalMin > 0 {
+			runner.Register(jobs.NewAnalyticsEmails(
+				q,
+				time.Duration(cfg.JobAnalyticsEmailIntervalMin)*time.Minute,
+				logger,
+			))
+		}
+		if cfg.JobDailyJournalReminderIntervalMin > 0 {
+			runner.Register(jobs.NewDailyJournalReminders(
+				q,
+				time.Duration(cfg.JobDailyJournalReminderIntervalMin)*time.Minute,
 				logger,
 			))
 		}

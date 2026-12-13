@@ -32,6 +32,39 @@ const notes: JournalNote[] = [
   },
 ];
 
+const periodNotes: JournalNote[] = [
+  {
+    id: "log-in-range",
+    type: "daily_log",
+    occurred_at: "2026-09-10",
+    title: "London review",
+    body: "Followed the plan.",
+    symbols: [],
+    created_at: "2026-09-10T12:00:00Z",
+    updated_at: "2026-09-10T12:00:00Z",
+  },
+  {
+    id: "log-out-range",
+    type: "daily_log",
+    occurred_at: "2026-07-01",
+    title: "Old review",
+    body: "Older log.",
+    symbols: [],
+    created_at: "2026-07-01T12:00:00Z",
+    updated_at: "2026-07-01T12:00:00Z",
+  },
+  {
+    id: "plain-note",
+    type: "note",
+    occurred_at: "2026-09-10",
+    title: "Non log note",
+    body: "Should not appear in daily logs.",
+    symbols: [],
+    created_at: "2026-09-10T12:00:00Z",
+    updated_at: "2026-09-10T12:00:00Z",
+  },
+];
+
 describe("NotesView", () => {
   beforeEach(() => {
     useNotesPrefs.setState({ layout: "list" });
@@ -123,6 +156,27 @@ describe("NotesView", () => {
     await user.click(screen.getByRole("button", { name: "Notes" }));
     expect(screen.getByText("Discipline check")).toBeInTheDocument();
     expect(screen.queryByText("AM session")).not.toBeInTheDocument();
+  });
+
+  it("shows daily logs in their own period-filtered tab", async () => {
+    const user = userEvent.setup();
+    render(
+      <NotesView
+        notes={periodNotes}
+        loading={false}
+        error={false}
+        onDelete={vi.fn<(id: string) => Promise<void>>()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Daily logs" }));
+    expect(screen.getByText("2 total daily logs")).toBeInTheDocument();
+    expect(screen.getByText("London review")).toBeInTheDocument();
+    expect(screen.queryByText("Old review")).not.toBeInTheDocument();
+    expect(screen.queryByText("Non log note")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "All" }));
+    expect(screen.getByText("Old review")).toBeInTheDocument();
   });
 
   it("shows checklist progress from the note body", () => {

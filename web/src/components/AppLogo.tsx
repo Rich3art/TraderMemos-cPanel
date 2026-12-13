@@ -1,6 +1,7 @@
 import { cn } from "@/lib/cn";
 import appIcon from "@/assets/app-icon.png";
 import appIconSmall from "@/assets/app-icon-small.png";
+import { useBranding } from "@/lib/hooks/useBranding";
 
 type AppLogoProps = {
   size?: number;
@@ -15,12 +16,14 @@ type AppLogoProps = {
  * (brand/app-icon-source.png).
  */
 export function AppLogo({ size = 32, className, title = "TraderMemos" }: AppLogoProps) {
+  const branding = useBranding();
+  const logoURL = branding.data?.logo_url?.trim();
   return (
     <img
-      src={size <= 32 ? appIconSmall : appIcon}
+      src={logoURL || (size <= 32 ? appIconSmall : appIcon)}
       width={size}
       height={size}
-      alt={title}
+      alt={branding.data?.app_name || title}
       draggable={false}
       className={cn("shrink-0 select-none", className)}
     />

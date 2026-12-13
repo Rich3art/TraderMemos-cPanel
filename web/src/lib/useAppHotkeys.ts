@@ -157,7 +157,7 @@ export function useAppHotkeys() {
   // Create actions. `openModal` is a no-op toggle guard in the store, and the
   // guard already blocks these while a drawer is open, so a repeat press can
   // never close the drawer the user is filling in.
-  const openFromHotkey = (modal: "new-trade" | "new-setup" | "new-note") =>
+  const openFromHotkey = (modal: "new-trade" | "new-setup" | "new-note" | "new-guide") =>
     guarded(() => {
       useUI.getState().setCommandOpen(false);
       openModal(modal);
@@ -174,6 +174,10 @@ export function useAppHotkeys() {
   useHotkeys(keys["action-new-setup"].keys, openFromHotkey("new-setup"), pageChord, [
     openModal,
     keys["action-new-setup"].keys,
+  ]);
+  useHotkeys(keys["action-new-guide"].keys, openFromHotkey("new-guide"), pageChord, [
+    openModal,
+    keys["action-new-guide"].keys,
   ]);
 
   useHotkeys(

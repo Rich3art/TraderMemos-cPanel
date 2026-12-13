@@ -1,10 +1,9 @@
-import { AlertCircle, Settings2 } from "lucide-react";
-import { useId, useState } from "react";
+import { AlertCircle } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 import { AuthShell } from "@/components/AuthShell";
 import { Field } from "@/components/Field";
 import { FormInput, PasswordInput } from "@/components/FormInput";
 import { authFieldClass } from "@/components/field-styles";
-import { Modal } from "@/components/Modal";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { Button } from "@/components/ui/button";
@@ -23,9 +22,11 @@ const MIN_PASSWORD = 10;
 
 export function LoginScreen({
   registrationOpen = false,
+  googleLoginEnabled = false,
   banner = "",
 }: {
   registrationOpen?: boolean;
+  googleLoginEnabled?: boolean;
   banner?: string;
 }) {
   const signIn = useAuth((s) => s.signIn);
@@ -36,15 +37,48 @@ export function LoginScreen({
   const [mode, setMode] = useState<AuthMode>("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [serverUrl, setServerUrl] = useState(() => editableApiBaseUrl(getCustomApiBaseUrl()));
+  const [serverUrl] = useState(() => editableApiBaseUrl(getCustomApiBaseUrl()));
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState(banner);
   const [busy, setBusy] = useState(false);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
   // Revealed only once the server answers `totp_required`, which means the
   // password already checked out — so the form stays two fields for accounts
   // without a second factor.
   const [totpCode, setTotpCode] = useState("");
   const [needsTotp, setNeedsTotp] = useState(false);
+
+  useEffect(() => {
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const access = hash.get("access_token");
+    const refresh = hash.get("refresh_token");
+    if (access && refresh) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      signIn(access, refresh);
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get("verify_email");
+    if (!token) return;
+    let cancelled = false;
+    void (async () => {
+      setBusy(true);
+      setError("");
+      try {
+        await authApi.verifyEmail(token);
+        if (!cancelled) {
+          setNotice("Email verified. You can sign in now.");
+          window.history.replaceState(null, "", window.location.pathname);
+        }
+      } catch (err) {
+        if (!cancelled) setError(err instanceof ApiError ? err.message : "Could not verify email.");
+      } finally {
+        if (!cancelled) setBusy(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [signIn]);
 
   async function completeSignIn(
     loginEmail: string,
@@ -56,7 +90,16 @@ export function LoginScreen({
     try {
       setBaseUrl(serverUrl);
       if (asRegister) {
-        await authApi.register(loginEmail, loginPassword);
+        const result = await authApi.register(loginEmail, loginPassword);
+        if (result.email_verification_required) {
+          setNotice(
+            result.verification_email_sent
+              ? "Account created. Check your email to verify before signing in."
+              : "Account created. Ask the owner to configure SMTP or resend verification before signing in.",
+          );
+          setMode("login");
+          return;
+        }
       }
       const tokens = await authApi.login(loginEmail, loginPassword, totpCode.trim() || undefined);
       signIn(tokens.access_token, tokens.refresh_token);
@@ -69,6 +112,8 @@ export function LoginScreen({
       } else if (err instanceof ApiError && err.code === "totp_invalid") {
         setNeedsTotp(true);
         setError("That code is not valid. Codes change every 30 seconds.");
+      } else if (err instanceof ApiError && err.code === "email_unverified") {
+        setError("Verify your email address before signing in.");
       } else {
         setError(err instanceof ApiError ? err.message : "Something went wrong");
       }
@@ -85,6 +130,7 @@ export function LoginScreen({
   function switchMode(next: AuthMode) {
     setMode(next);
     setError("");
+    setNotice("");
     setPassword("");
     setTotpCode("");
     setNeedsTotp(false);
@@ -118,10 +164,10 @@ export function LoginScreen({
         </div>
       ) : null}
 
-      {banner ? (
+      {notice ? (
         <Alert variant="warning">
           <AlertCircle />
-          <AlertDescription>{banner}</AlertDescription>
+          <AlertDescription>{notice}</AlertDescription>
         </Alert>
       ) : null}
 
@@ -200,6 +246,19 @@ export function LoginScreen({
         </Button>
       </form>
 
+      {isLogin && googleLoginEnabled ? (
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full"
+          onClick={() => {
+            window.location.href = `${serverUrl.replace(/\/$/, "")}/api/v1/auth/google/start`;
+          }}
+        >
+          Continue with Google
+        </Button>
+      ) : null}
+
       <div className="flex flex-col items-center gap-2">
         {registrationOpen && isLogin ? (
           <p className="text-center text-sm text-muted-foreground">
@@ -227,70 +286,7 @@ export function LoginScreen({
             </Button>
           </p>
         ) : null}
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => setAdvancedOpen(true)}
-          className="text-muted-foreground hover:text-foreground"
-        >
-          <Settings2 size={12} strokeWidth={1.5} aria-hidden />
-          Advanced
-          {serverUrl ? (
-            <span className="max-w-[10rem] truncate text-muted-foreground" title={serverUrl}>
-              · custom server
-            </span>
-          ) : null}
-        </Button>
       </div>
-
-      <Modal
-        open={advancedOpen}
-        onOpenChange={setAdvancedOpen}
-        title="Advanced"
-        className="max-w-[min(400px,94vw)]"
-        footer={
-          <Button
-            type="button"
-            variant="default"
-            onClick={() => {
-              setBaseUrl(serverUrl);
-              setServerUrl(editableApiBaseUrl(getCustomApiBaseUrl()));
-              setAdvancedOpen(false);
-            }}
-          >
-            Save
-          </Button>
-        }
-      >
-        <Field
-          label="API server"
-          htmlFor="server-url"
-          info={
-            <>
-              Host for this device. Leave blank for the default. Origin only — <code>/api/v1</code>{" "}
-              is added automatically.
-            </>
-          }
-        >
-          <FormInput
-            id="server-url"
-            type="text"
-            inputMode="url"
-            spellCheck={false}
-            autoFocus
-            autoComplete="url"
-            placeholder="https://example.com"
-            aria-label="API server"
-            value={serverUrl}
-            onChange={(e) => setServerUrl(e.target.value)}
-            onBlur={() => {
-              setBaseUrl(serverUrl);
-              setServerUrl(editableApiBaseUrl(getCustomApiBaseUrl()));
-            }}
-          />
-        </Field>
-      </Modal>
     </AuthShell>
   );
 }

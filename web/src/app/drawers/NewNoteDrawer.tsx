@@ -144,7 +144,7 @@ export function NewNoteDrawer() {
 
     const draft = consumeNoteDraft();
     if (draft) {
-      setEditingId(draft.id);
+      setEditingId(draft.id || null);
       setNoteType(draft.type ?? "note");
       form.setFieldValue("occurredAt", draft.occurredAt);
       form.setFieldValue("title", draft.title);

@@ -68,6 +68,31 @@ func TestUpdateAccountNameAndBroker(t *testing.T) {
 	require.Equal(t, "FUTU", got["broker"])
 }
 
+func TestUpdateAccountCurrencyDoesNotRewriteTradeCurrency(t *testing.T) {
+	s := testServer(t)
+	tok := registerAndLogin(t, s, "upd-currency@x.com")
+	acc := accountID(t, s, tok)
+
+	buy := `{"account_id":"` + acc + `","symbol":"AAPL","instrument_type":"stock","side":"buy","quantity":100,"price":10,"executed_at":"2026-01-01T10:00:00Z"}`
+	sell := `{"account_id":"` + acc + `","symbol":"AAPL","instrument_type":"stock","side":"sell","quantity":100,"price":12,"executed_at":"2026-01-01T11:00:00Z"}`
+	require.Equal(t, http.StatusCreated, do(s, http.MethodPost, "/api/v1/executions", buy, tok).Code)
+	require.Equal(t, http.StatusCreated, do(s, http.MethodPost, "/api/v1/executions", sell, tok).Code)
+
+	rec := do(s, http.MethodPut, "/api/v1/accounts/"+acc,
+		`{"base_currency":"ZAR"}`, tok)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var updated map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &updated))
+	require.Equal(t, "ZAR", updated["base_currency"])
+
+	rec = do(s, http.MethodGet, "/api/v1/trades?account_id="+acc, "", tok)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var trades []map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &trades))
+	require.Len(t, trades, 1)
+	require.Equal(t, "USD", trades[0]["pnl_currency"])
+}
+
 func TestCreateAccountSeedsOpeningDeposit(t *testing.T) {
 	s := testServer(t)
 	tok := registerAndLogin(t, s, "open-dep@x.com")

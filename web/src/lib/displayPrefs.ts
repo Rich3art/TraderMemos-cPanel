@@ -1,23 +1,14 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { Account } from "./api/types";
+import { CURRENCY_OPTIONS } from "./currency";
 
 export const DISPLAY_PREFS_STORAGE_KEY = "tm-display-prefs";
 
 /** Currencies offered in the header display switch. */
-export const DISPLAY_CURRENCIES = [
-  "USD",
-  "HKD",
-  "TWD",
-  "CNY",
-  "EUR",
-  "GBP",
-  "JPY",
-  "AUD",
-  "SGD",
-] as const;
+export const DISPLAY_CURRENCIES = CURRENCY_OPTIONS.map((currency) => currency.code);
 
-export type DisplayCurrencyCode = (typeof DISPLAY_CURRENCIES)[number];
+export type DisplayCurrencyCode = string;
 
 /** `null` = follow the selected account's base currency. */
 export type DisplayCurrencyOverride = DisplayCurrencyCode | null;
@@ -41,6 +32,7 @@ export const TIMEZONE_CHOICES = [
   { value: "Europe/London", name: "London" },
   { value: "Europe/Berlin", name: "Berlin" },
   { value: "Europe/Athens", name: "Athens (EET · MT server)" },
+  { value: "Asia/Dubai", name: "Dubai" },
   { value: "Asia/Hong_Kong", name: "Hong Kong" },
   { value: "Asia/Taipei", name: "Taipei" },
   { value: "Asia/Shanghai", name: "Shanghai" },
@@ -171,7 +163,7 @@ export function isoToWallClock(at: string | Date, timeZone?: string): string {
 export const PRIVACY_MASK = "••••";
 
 function isDisplayCurrencyCode(value: string): value is DisplayCurrencyCode {
-  return (DISPLAY_CURRENCIES as readonly string[]).includes(value);
+  return (DISPLAY_CURRENCIES as readonly string[]).includes(value.trim().toUpperCase());
 }
 
 function isTimezonePref(value: string): value is TimezonePref {
@@ -308,7 +300,15 @@ export const useDisplayPrefs = create<DisplayPrefsState>()(
       timeFormat: TIME_FORMAT_DEFAULT,
       tradeDateBasis: TRADE_DATE_BASIS_DEFAULT,
       updateNotices: true,
-      setDisplayCurrency: (displayCurrency) => set({ displayCurrency }),
+      setDisplayCurrency: (displayCurrency) =>
+        set({
+          displayCurrency:
+            displayCurrency == null
+              ? null
+              : isDisplayCurrencyCode(displayCurrency)
+                ? displayCurrency.trim().toUpperCase()
+                : null,
+        }),
       setPrivacyMode: (privacyMode) => set({ privacyMode }),
       togglePrivacyMode: () => set((s) => ({ privacyMode: !s.privacyMode })),
       setTimezone: (timezone) =>
@@ -348,11 +348,11 @@ export const useDisplayPrefs = create<DisplayPrefsState>()(
           displayCurrency =
             v === null || v === undefined
               ? null
-              : isDisplayCurrencyCode(v)
-                ? v
+              : typeof v === "string" && isDisplayCurrencyCode(v)
+                ? v.trim().toUpperCase()
                 : current.displayCurrency;
         } else if (raw?.currency && isDisplayCurrencyCode(raw.currency)) {
-          displayCurrency = raw.currency;
+          displayCurrency = raw.currency.trim().toUpperCase();
         }
         const timezone =
           raw?.timezone && isTimezonePref(raw.timezone) ? raw.timezone : current.timezone;
@@ -407,9 +407,11 @@ export function accountBaseCurrency(
   fallback = "USD",
 ): string {
   const ids = typeof accountId === "string" ? [accountId] : (accountId ?? []);
+  const scopedAccounts =
+    ids.length > 0 ? accounts.filter((account) => ids.includes(account.id)) : accounts;
   let base: string | undefined;
-  for (const id of ids) {
-    const currency = accounts.find((a) => a.id === id)?.base_currency;
+  for (const account of scopedAccounts) {
+    const currency = account.base_currency;
     if (!currency) continue;
     if (base === undefined) base = currency;
     else if (currency !== base) return fallback;

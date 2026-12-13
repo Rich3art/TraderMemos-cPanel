@@ -16,6 +16,7 @@ export interface ComplianceInput {
 export interface RiskRulesLimits {
   max_risk_per_trade?: number | null;
   max_daily_loss?: number | null;
+  max_daily_drawdown?: number | null;
   max_open_risk?: number | null;
 }
 

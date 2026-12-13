@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
 	"net/http"
 	"os"
@@ -29,6 +30,7 @@ type Deps struct {
 	JWTSecret      string
 	Auth           *auth.Service
 	JWT            *auth.JWT
+	DB             *sql.DB
 	Store          store.Querier
 	Trades         *trades.Service
 	Logger         *slog.Logger
@@ -54,7 +56,10 @@ type Deps struct {
 	// public endpoint exposes journal aggregates without auth).
 	ShareLinksEnabled bool
 	// PublicWebURL is the web-app origin advertised to clients for share links.
-	PublicWebURL string
+	PublicWebURL            string
+	GoogleOAuthClientID     string
+	GoogleOAuthClientSecret string
+	GoogleOAuthRedirectURL  string
 	// Driver is the database driver name ("sqlite" or "postgres") for /system/info.
 	Driver string
 	// Features reports which optional subsystems this deployment has enabled.
@@ -207,11 +212,18 @@ func (s *Server) routes() {
 		public.Use(middleware.RateLimiter(publicStore))
 	}
 	s.publicShareRoutes(public)
+	s.publicBrandingRoutes(public)
+	s.publicSubscriptionRoutes(public)
+	s.publicPayPalRoutes(public)
+	s.publicWhopRoutes(public)
+	s.publicPaystackRoutes(public)
+	s.publicStripeRoutes(public)
 
 	protected := v1.Group("")
 	if s.deps.JWT != nil {
 		protected.Use(auth.Middleware(s.deps.JWT, s.deps.Store, s.deps.Store))
 	}
+	protected.Use(s.requirePermission)
 	s.accountRoutes(protected)
 	s.propRoutes(protected)
 	s.flexSyncRoutes(protected)
@@ -220,6 +232,7 @@ func (s *Server) routes() {
 	s.importRoutes(protected)
 	s.exportRoutes(protected)
 	s.tradeRoutes(protected)
+	s.tradeIdeaRoutes(protected)
 	s.tagRoutes(protected)
 	s.setupRoutes(protected)
 	s.attachmentRoutes(protected)
@@ -227,14 +240,25 @@ func (s *Server) routes() {
 	s.settingsRoutes(protected)
 	s.alertRoutes(protected)
 	s.noteRoutes(protected)
+	s.textTemplateRoutes(protected)
+	s.feedbackRoutes(protected)
+	s.getFundedRoutes(protected)
+	s.contentRoutes(protected)
 	s.checklistRoutes(protected)
 	s.marketRoutes(protected)
 	s.economicEventRoutes(protected)
+	s.aiSignalRoutes(protected)
 	s.ocrRoutes(protected)
 	s.accessTokenRoutes(protected)
 	s.shareLinkRoutes(protected)
 	s.systemRoutes(protected)
 	s.meRoutes(protected)
 	s.adminRoutes(protected)
+	s.roleRoutes(protected)
+	s.subscriptionRoutes(protected)
+	s.paypalGatewayRoutes(protected)
+	s.whopGatewayRoutes(protected)
+	s.paystackGatewayRoutes(protected)
+	s.stripeGatewayRoutes(protected)
 	s.preferenceRoutes(protected)
 }

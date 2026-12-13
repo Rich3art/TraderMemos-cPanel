@@ -70,6 +70,10 @@ function formatDayTitle(date: string, locale: string): string {
   });
 }
 
+function stripSessionPlanMeta(body: string): string {
+  return body.replace(/\n?\s*<!-- planned-setups:[\s\S]*? -->\s*/g, "").trim();
+}
+
 /** Cumulative realized P&L over the session, stepped at each trade close. */
 function IntradayCurve({
   trades,
@@ -179,8 +183,10 @@ export function DayReviewView({
   const day = compliance?.days.find((d) => d.date === date);
   const netPnl = (summary?.net_pnl ?? 0) * fxRate;
   const winRate = summary && summary.total_trades > 0 ? summary.win_rate : null;
-  const dailyLogs = notes.filter((n) => n.type === "daily_log");
-  const dayNotes = dailyLogs.length > 0 ? dailyLogs : notes;
+  const sessionPlan = notes.find((n) => n.type === "session_plan");
+  const journalNotes = notes.filter((n) => n.type !== "session_plan");
+  const dailyLogs = journalNotes.filter((n) => n.type === "daily_log");
+  const dayNotes = dailyLogs.length > 0 ? dailyLogs : journalNotes;
 
   return (
     <Page fill>
@@ -220,6 +226,49 @@ export function DayReviewView({
           </Button>
         </div>
       </div>
+
+      <Card title="Session plan">
+        {notesLoading ? (
+          <Skeleton height="72px" />
+        ) : sessionPlan ? (
+          <div className="flex flex-col gap-2">
+            <p className="m-0 text-[13px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
+              {noteExcerpt(stripSessionPlanMeta(sessionPlan.body)) || "No session plan details saved."}
+            </p>
+          </div>
+        ) : (
+          <p className="m-0 text-[13px] leading-relaxed text-muted-foreground">
+            No session plan saved for this day.
+          </p>
+        )}
+      </Card>
+
+      {notesLoading ? (
+        <Card title="Daily log">
+          <Skeleton height="72px" />
+        </Card>
+      ) : dailyLogs.length > 0 ? (
+        <Card title="Daily log">
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {dailyLogs.slice(0, 2).map((n) => (
+              <li key={n.id}>
+                <button
+                  type="button"
+                  onClick={onOpenNotes}
+                  className="flex w-full cursor-pointer flex-col gap-1 rounded-md border-none bg-transparent px-2 py-2 text-left transition-colors hover:bg-accent"
+                >
+                  <span className="text-[13px] font-medium text-foreground">
+                    {n.title || "Daily log"}
+                  </span>
+                  <span className="text-xs leading-relaxed text-muted-foreground">
+                    {noteExcerpt(n.body)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
 
       <Card title="Session summary">
         {summaryLoading ? (

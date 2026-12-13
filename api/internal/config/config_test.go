@@ -14,6 +14,7 @@ func TestLoadDefaults(t *testing.T) {
 	require.Equal(t, "data/tradermemos.db", cfg.DBPath)
 	require.Equal(t, "sqlite:data/tradermemos.db", cfg.DatabaseURL)
 	require.Equal(t, "USD", cfg.DefaultCurrency)
+	require.Equal(t, "official-us", cfg.EconCalendarProvider)
 	require.False(t, cfg.AllowRegistration)
 	require.False(t, cfg.AllowInsecureJWT)
 }
@@ -95,4 +96,3 @@ func TestIsInsecureJWTSecret(t *testing.T) {
 	require.True(t, IsInsecureJWTSecret("too-short"))
 	require.False(t, IsInsecureJWTSecret("abcdefghijklmnopqrstuvwxyz012345"))
 }
-

@@ -43,8 +43,11 @@ type Config struct {
 	MarketDataAPIKey    string
 	MarketDataEnabled   bool
 	EconCalendarEnabled bool
-	// EconCalendarFeedURL overrides the FairEconomy (ForexFactory) feed URL.
-	// Empty = the provider default.
+	// EconCalendarProvider selects the economic calendar source.
+	// Empty/default = official-us. Legacy values: faireconomy, forexfactory.
+	EconCalendarProvider string
+	// EconCalendarFeedURL overrides the legacy FairEconomy feed URL only when
+	// TM_ECON_CALENDAR_PROVIDER=faireconomy|forexfactory.
 	EconCalendarFeedURL string
 	// EconCalendarRefreshMin is the cache TTL in minutes before a request
 	// re-fetches the feed. The upstream rate limit is 2 downloads / 5 min.
@@ -70,7 +73,10 @@ type Config struct {
 	// CORSOrigins is a comma-separated allowlist for browser frontends on
 	// another origin (e.g. Vercel/Cloudflare Pages). Empty = CORS off
 	// (same-origin Docker / reverse-proxy default).
-	CORSOrigins []string
+	CORSOrigins             []string
+	GoogleOAuthClientID     string
+	GoogleOAuthClientSecret string
+	GoogleOAuthRedirectURL  string
 	// JobsEnabled is the global background-job kill switch (TM_JOBS_ENABLED).
 	// Disable on extra replicas so scheduled work runs on one instance only.
 	JobsEnabled bool
@@ -86,6 +92,12 @@ type Config struct {
 	// JobAlertsIntervalMin is minutes between journal-alert scan passes;
 	// 0 disables the scheduled scan (write-path evaluation stays active).
 	JobAlertsIntervalMin int
+	// JobAnalyticsEmailIntervalMin is minutes between analytics email checks;
+	// 0 disables scheduled analytics emails.
+	JobAnalyticsEmailIntervalMin int
+	// JobDailyJournalReminderIntervalMin is minutes between daily journal
+	// reminder checks; 0 disables scheduled daily log reminders.
+	JobDailyJournalReminderIntervalMin int
 	// AlertsAllowPrivateWebhooks lets alert webhooks target loopback/private
 	// addresses (e.g. a self-hosted ntfy on the same LAN). Off by default:
 	// user-supplied webhook URLs must not become an SSRF probe on shared servers.
@@ -95,41 +107,47 @@ type Config struct {
 func Load() (Config, error) {
 	k := koanf.New(".")
 	_ = k.Load(confmap.Provider(map[string]any{
-		"http_port":                     "8080",
-		"database_url":                  "",
-		"db_path":                       "data/tradermemos.db",
-		"jwt_secret":                    DefaultInsecureJWTSecret,
-		"allow_insecure_jwt":            false,
-		"allow_registration":            false,
-		"default_currency":              "USD",
-		"log_level":                     "info",
-		"attach_max_bytes":              int64(10 << 20),
-		"attach_dir":                    "",
-		"import_max_bytes":              int64(10 << 20),
-		"market_data_provider":          "yahoo",
-		"market_data_enabled":           true,
-		"econ_calendar_enabled":         true,
-		"econ_calendar_feed_url":        "",
-		"econ_calendar_refresh_min":     60,
-		"ocr_enabled":                   false,
-		"ocr_max_bytes":                 int64(10 << 20),
-		"ocr_vision_base_url":           "https://api.openai.com/v1",
-		"ocr_vision_api_key":            "",
-		"ocr_vision_model":              "gpt-4o-mini",
-		"ocr_vision_timeout_sec":        90,
-		"coach_enabled":                 false,
-		"coach_base_url":                "https://api.openai.com/v1",
-		"coach_api_key":                 "",
-		"coach_model":                   "gpt-4o-mini",
-		"share_links_enabled":           false,
-		"public_web_url":                "",
-		"cors_origins":                  "",
-		"jobs_enabled":                  true,
-		"job_excursion_interval_min":    360,
-		"job_excursion_limit":           10,
-		"job_flex_sync_interval_min":    360,
-		"job_alerts_interval_min":       60,
-		"alerts_allow_private_webhooks": false,
+		"http_port":                               "8080",
+		"database_url":                            "",
+		"db_path":                                 "data/tradermemos.db",
+		"jwt_secret":                              DefaultInsecureJWTSecret,
+		"allow_insecure_jwt":                      false,
+		"allow_registration":                      false,
+		"default_currency":                        "USD",
+		"log_level":                               "info",
+		"attach_max_bytes":                        int64(10 << 20),
+		"attach_dir":                              "",
+		"import_max_bytes":                        int64(10 << 20),
+		"market_data_provider":                    "yahoo",
+		"market_data_enabled":                     true,
+		"econ_calendar_enabled":                   true,
+		"econ_calendar_provider":                  "official-us",
+		"econ_calendar_feed_url":                  "",
+		"econ_calendar_refresh_min":               60,
+		"ocr_enabled":                             false,
+		"ocr_max_bytes":                           int64(10 << 20),
+		"ocr_vision_base_url":                     "https://api.openai.com/v1",
+		"ocr_vision_api_key":                      "",
+		"ocr_vision_model":                        "gpt-4o-mini",
+		"ocr_vision_timeout_sec":                  90,
+		"coach_enabled":                           false,
+		"coach_base_url":                          "https://api.openai.com/v1",
+		"coach_api_key":                           "",
+		"coach_model":                             "gpt-4o-mini",
+		"share_links_enabled":                     false,
+		"public_web_url":                          "",
+		"cors_origins":                            "",
+		"google_oauth_client_id":                  "",
+		"google_oauth_client_secret":              "",
+		"google_oauth_redirect_url":               "",
+		"jobs_enabled":                            true,
+		"job_excursion_interval_min":              360,
+		"job_excursion_limit":                     10,
+		"job_flex_sync_interval_min":              360,
+		"job_alerts_interval_min":                 60,
+		"job_analytics_email_interval_min":        60,
+		"job_daily_journal_reminder_interval_min": 15,
+		"alerts_allow_private_webhooks":           false,
 	}, "."), nil)
 
 	// TM_HTTP_PORT -> http_port
@@ -146,40 +164,46 @@ func Load() (Config, error) {
 	}
 
 	cfg := Config{
-		HTTPPort:                   httpPort,
-		JWTSecret:                  k.String("jwt_secret"),
-		AllowInsecureJWT:           k.Bool("allow_insecure_jwt"),
-		AllowRegistration:          k.Bool("allow_registration"),
-		DefaultCurrency:            k.String("default_currency"),
-		LogLevel:                   k.String("log_level"),
-		AttachMaxBytes:             k.Int64("attach_max_bytes"),
-		AttachDir:                  k.String("attach_dir"),
-		ImportMaxBytes:             k.Int64("import_max_bytes"),
-		MarketDataProvider:         k.String("market_data_provider"),
-		MarketDataAPIKey:           k.String("market_data_api_key"),
-		MarketDataEnabled:          k.Bool("market_data_enabled"),
-		EconCalendarEnabled:        k.Bool("econ_calendar_enabled"),
-		EconCalendarFeedURL:        k.String("econ_calendar_feed_url"),
-		EconCalendarRefreshMin:     k.Int("econ_calendar_refresh_min"),
-		OCREnabled:                 k.Bool("ocr_enabled"),
-		OCRMaxBytes:                k.Int64("ocr_max_bytes"),
-		OCRVisionBaseURL:           k.String("ocr_vision_base_url"),
-		OCRVisionAPIKey:            k.String("ocr_vision_api_key"),
-		OCRVisionModel:             k.String("ocr_vision_model"),
-		OCRVisionTimeoutSec:        k.Int("ocr_vision_timeout_sec"),
-		CoachEnabled:               k.Bool("coach_enabled"),
-		CoachBaseURL:               k.String("coach_base_url"),
-		CoachAPIKey:                k.String("coach_api_key"),
-		CoachModel:                 k.String("coach_model"),
-		ShareLinksEnabled:          k.Bool("share_links_enabled"),
-		PublicWebURL:               strings.TrimRight(k.String("public_web_url"), "/"),
-		CORSOrigins:                SplitCSV(k.String("cors_origins")),
-		JobsEnabled:                k.Bool("jobs_enabled"),
-		JobExcursionIntervalMin:    k.Int("job_excursion_interval_min"),
-		JobExcursionLimit:          k.Int("job_excursion_limit"),
-		JobFlexSyncIntervalMin:     k.Int("job_flex_sync_interval_min"),
-		JobAlertsIntervalMin:       k.Int("job_alerts_interval_min"),
-		AlertsAllowPrivateWebhooks: k.Bool("alerts_allow_private_webhooks"),
+		HTTPPort:                           httpPort,
+		JWTSecret:                          k.String("jwt_secret"),
+		AllowInsecureJWT:                   k.Bool("allow_insecure_jwt"),
+		AllowRegistration:                  k.Bool("allow_registration"),
+		DefaultCurrency:                    k.String("default_currency"),
+		LogLevel:                           k.String("log_level"),
+		AttachMaxBytes:                     k.Int64("attach_max_bytes"),
+		AttachDir:                          k.String("attach_dir"),
+		ImportMaxBytes:                     k.Int64("import_max_bytes"),
+		MarketDataProvider:                 k.String("market_data_provider"),
+		MarketDataAPIKey:                   k.String("market_data_api_key"),
+		MarketDataEnabled:                  k.Bool("market_data_enabled"),
+		EconCalendarEnabled:                k.Bool("econ_calendar_enabled"),
+		EconCalendarProvider:               k.String("econ_calendar_provider"),
+		EconCalendarFeedURL:                k.String("econ_calendar_feed_url"),
+		EconCalendarRefreshMin:             k.Int("econ_calendar_refresh_min"),
+		OCREnabled:                         k.Bool("ocr_enabled"),
+		OCRMaxBytes:                        k.Int64("ocr_max_bytes"),
+		OCRVisionBaseURL:                   k.String("ocr_vision_base_url"),
+		OCRVisionAPIKey:                    k.String("ocr_vision_api_key"),
+		OCRVisionModel:                     k.String("ocr_vision_model"),
+		OCRVisionTimeoutSec:                k.Int("ocr_vision_timeout_sec"),
+		CoachEnabled:                       k.Bool("coach_enabled"),
+		CoachBaseURL:                       k.String("coach_base_url"),
+		CoachAPIKey:                        k.String("coach_api_key"),
+		CoachModel:                         k.String("coach_model"),
+		ShareLinksEnabled:                  k.Bool("share_links_enabled"),
+		PublicWebURL:                       strings.TrimRight(k.String("public_web_url"), "/"),
+		CORSOrigins:                        SplitCSV(k.String("cors_origins")),
+		GoogleOAuthClientID:                strings.TrimSpace(k.String("google_oauth_client_id")),
+		GoogleOAuthClientSecret:            strings.TrimSpace(k.String("google_oauth_client_secret")),
+		GoogleOAuthRedirectURL:             strings.TrimSpace(k.String("google_oauth_redirect_url")),
+		JobsEnabled:                        k.Bool("jobs_enabled"),
+		JobExcursionIntervalMin:            k.Int("job_excursion_interval_min"),
+		JobExcursionLimit:                  k.Int("job_excursion_limit"),
+		JobFlexSyncIntervalMin:             k.Int("job_flex_sync_interval_min"),
+		JobAlertsIntervalMin:               k.Int("job_alerts_interval_min"),
+		JobAnalyticsEmailIntervalMin:       k.Int("job_analytics_email_interval_min"),
+		JobDailyJournalReminderIntervalMin: k.Int("job_daily_journal_reminder_interval_min"),
+		AlertsAllowPrivateWebhooks:         k.Bool("alerts_allow_private_webhooks"),
 	}
 	if err := cfg.resolveDatabase(k.String("database_url"), k.String("db_path")); err != nil {
 		return Config{}, err

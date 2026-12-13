@@ -1,23 +1,21 @@
-import { AlertCircle, Check, Settings2 } from "lucide-react";
+import { AlertCircle, Check } from "lucide-react";
 import { useId, useState } from "react";
 import { AuthShell } from "@/components/AuthShell";
 import { CsvDropZone } from "@/components/CsvDropZone";
 import { Field } from "@/components/Field";
 import { authFieldClass, fieldLabelClass } from "@/components/field-styles";
 import { FormInput, PasswordInput } from "@/components/FormInput";
-import { Modal } from "@/components/Modal";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { authApi } from "@/lib/api/auth";
 import {
   ApiError,
-  editableApiBaseUrl,
-  getCustomApiBaseUrl,
   getBaseUrl,
-  setBaseUrl,
 } from "@/lib/api/client";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/cn";
+import { CURRENCY_OPTIONS } from "@/lib/currency";
 
 const MIN_PASSWORD = 10;
 
@@ -77,7 +75,6 @@ export function SetupScreen() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [serverUrl, setServerUrl] = useState(() => editableApiBaseUrl(getCustomApiBaseUrl()));
   const [accountName, setAccountName] = useState("Main");
   const [currency, setCurrency] = useState("USD");
   const [balance, setBalance] = useState("");
@@ -89,7 +86,6 @@ export function SetupScreen() {
   // `finishSetup`, so a bare `busy` would spin the primary button even when
   // "Skip for now" was the one clicked.
   const [skipping, setSkipping] = useState(false);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   async function importAfterSetup(accessToken: string, accountID: string, file: File) {
     const previewForm = new FormData();
@@ -148,7 +144,6 @@ export function SetupScreen() {
     }
     setBusy(true);
     try {
-      setBaseUrl(serverUrl);
       const starting = Number.parseFloat(balance);
       const result = await authApi.completeSetup(username, password, {
         name: accountName.trim() || "Main",
@@ -273,15 +268,19 @@ export function SetupScreen() {
 
             <div className="grid grid-cols-2 gap-3">
               <Field label="Currency" htmlFor="setup-currency">
-                <FormInput
+                <NativeSelect
                   id="setup-currency"
-                  type="text"
                   value={currency}
                   onChange={(e) => setCurrency(e.target.value)}
-                  placeholder="USD"
-                  spellCheck={false}
                   className={authFieldClass}
-                />
+                  wrapperClassName="w-full"
+                >
+                  {CURRENCY_OPTIONS.map((option) => (
+                    <NativeSelectOption key={option.code} value={option.code}>
+                      {option.code} - {option.name}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
               </Field>
               <Field
                 label="Starting balance"
@@ -345,28 +344,9 @@ export function SetupScreen() {
         ) : null}
 
         {step === 1 ? (
-          <>
-            <Button type="submit" variant="default" className="w-full" disabled={busy}>
-              Continue
-            </Button>
-            <div className="flex justify-center">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setAdvancedOpen(true)}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <Settings2 size={12} strokeWidth={1.5} aria-hidden />
-                Advanced
-                {serverUrl ? (
-                  <span className="max-w-[10rem] truncate text-muted-foreground" title={serverUrl}>
-                    · custom server
-                  </span>
-                ) : null}
-              </Button>
-            </div>
-          </>
+          <Button type="submit" variant="default" className="w-full" disabled={busy}>
+            Continue
+          </Button>
         ) : (
           <div className="flex flex-col gap-2">
             <Button
@@ -413,54 +393,6 @@ export function SetupScreen() {
           </div>
         )}
       </form>
-
-      <Modal
-        open={advancedOpen}
-        onOpenChange={setAdvancedOpen}
-        title="Advanced"
-        className="max-w-[min(400px,94vw)]"
-        footer={
-          <Button
-            type="button"
-            variant="default"
-            onClick={() => {
-              setBaseUrl(serverUrl);
-              setServerUrl(editableApiBaseUrl(getCustomApiBaseUrl()));
-              setAdvancedOpen(false);
-            }}
-          >
-            Save
-          </Button>
-        }
-      >
-        <Field
-          label="API server"
-          htmlFor="setup-server-url"
-          info={
-            <>
-              Leave blank for the default. Origin only — <code>/api/v1</code> is added
-              automatically.
-            </>
-          }
-        >
-          <FormInput
-            id="setup-server-url"
-            type="text"
-            inputMode="url"
-            spellCheck={false}
-            autoFocus
-            autoComplete="url"
-            placeholder="https://example.com"
-            aria-label="API server"
-            value={serverUrl}
-            onChange={(e) => setServerUrl(e.target.value)}
-            onBlur={() => {
-              setBaseUrl(serverUrl);
-              setServerUrl(editableApiBaseUrl(getCustomApiBaseUrl()));
-            }}
-          />
-        </Field>
-      </Modal>
     </AuthShell>
   );
 }

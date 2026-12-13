@@ -250,7 +250,7 @@ describe("CalendarView", () => {
         />
       </QueryClientProvider>,
     );
-    expect(screen.getByText(/Trades —/i)).toBeInTheDocument();
+    expect(screen.getByText("Day snapshot")).toBeInTheDocument();
     expect(screen.queryByText(/Week review —/)).not.toBeInTheDocument();
   });
 
@@ -277,18 +277,64 @@ describe("CalendarView", () => {
     expect(screen.getByRole("button", { name: "Previous year" })).toBeInTheDocument();
   });
 
-  it("opens day trades as a card list in a drawer when a day is selected", () => {
-    wrap(<CalendarView {...BASE} selectedDay="2026-07-01" dayTrades={[DAY_TRADE]} />);
+  it("opens the selected day as a compact left-side panel with trades, notes, events, and full day action", async () => {
+    const onOpenDayReview = vi.fn<(...args: any[]) => any>();
+    const onNewTrade = vi.fn<(...args: any[]) => any>();
+    const onNewNote = vi.fn<(...args: any[]) => any>();
+    wrap(
+      <CalendarView
+        {...BASE}
+        selectedDay="2026-07-01"
+        dayTrades={[DAY_TRADE]}
+        dayNotes={[
+          {
+            id: "n1",
+            type: "daily_log",
+            occurred_at: "2026-07-01",
+            title: "London recap",
+            body: "Waited for the pullback before entering.",
+            symbols: [],
+            created_at: "2026-07-01T12:00:00Z",
+            updated_at: "2026-07-01T12:00:00Z",
+          },
+        ]}
+        dayEvents={[
+          {
+            id: 1,
+            provider: "bls",
+            title: "Employment Situation",
+            country: "USD",
+            impact: "high",
+            time: "2026-07-01T12:30:00Z",
+            forecast: "",
+            previous: "",
+            actual: "",
+          },
+        ]}
+        onOpenDayReview={onOpenDayReview}
+        onNewTrade={onNewTrade}
+        onNewNote={onNewNote}
+      />,
+    );
     const dialog = screen.getByRole("dialog");
     expect(dialog).toBeInTheDocument();
-    expect(screen.getByText(/Trades —/i)).toBeInTheDocument();
+    expect(screen.getByText("Day snapshot")).toBeInTheDocument();
     expect(dialog).toHaveTextContent("1 trade");
     expect(dialog).toHaveTextContent("1W");
     expect(dialog).toHaveTextContent("100.0%");
-    expect(screen.getByRole("list")).toBeInTheDocument();
+    expect(screen.getAllByRole("list").length).toBeGreaterThanOrEqual(3);
     expect(screen.getByText("AAPL")).toBeInTheDocument();
     expect(screen.getByText("WIN")).toBeInTheDocument();
     expect(screen.getByText("STK")).toBeInTheDocument();
     expect(screen.getAllByText("+$1.00").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("London recap")).toBeInTheDocument();
+    expect(screen.getByText("Employment Situation")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Full day" }));
+    expect(onOpenDayReview).toHaveBeenCalledWith("2026-07-01");
+    await userEvent.click(screen.getByRole("button", { name: "Trade" }));
+    expect(onNewTrade).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole("button", { name: "Note" }));
+    expect(onNewNote).toHaveBeenCalledOnce();
   });
 });

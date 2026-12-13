@@ -3,6 +3,7 @@ import type { SettingsSectionId } from "@/app/screens/settings/settings-ui";
 export const SETTINGS_SECTION_IDS: SettingsSectionId[] = [
   "profile",
   "users",
+  "roles",
   "general",
   "shortcuts",
   "accounts",
@@ -10,7 +11,12 @@ export const SETTINGS_SECTION_IDS: SettingsSectionId[] = [
   "journal",
   "ai",
   "api",
+  "commercial-feed",
+  "email",
+  "payment-gateways",
+  "subscriptions",
   "sharing",
+  "privacy",
   "about",
 ];
 

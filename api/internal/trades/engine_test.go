@@ -73,7 +73,7 @@ func TestZeroCrossSplitsIntoTwoTrades(t *testing.T) {
 	require.Equal(t, "long", out[0].Direction)
 	require.Equal(t, 200.0, *out[0].NetPnl) // (12-10)*100
 	require.Equal(t, "short", out[1].Direction)
-	require.Equal(t, 50.0, *out[1].NetPnl)  // (11-12)*50*-1
+	require.Equal(t, 50.0, *out[1].NetPnl)   // (11-12)*50*-1
 	require.Equal(t, 50.0, out[1].QtyOpened) // remainder of the crossing fill
 }
 
@@ -99,6 +99,16 @@ func TestFeesReduceNetPnl(t *testing.T) {
 	out := Group([]Execution{a, b})
 	require.Equal(t, 198.0, *out[0].NetPnl) // 200 - 2
 	require.Equal(t, 2.0, out[0].FeesTotal)
+}
+
+func TestBrokerProfitOverridesPriceFormula(t *testing.T) {
+	open := ex("1", "buy", 1, 2500, "2026-01-01T10:00:00Z", 100)
+	close := ex("2", "sell", 1, 2499.25, "2026-01-01T11:00:00Z", 100)
+	close.BrokerProfit = f64(-1108.9)
+	out := Group([]Execution{open, close})
+	require.Len(t, out, 1)
+	require.Equal(t, -1108.9, *out[0].NetPnl)
+	require.Equal(t, -1108.9, *out[0].GrossPnl)
 }
 
 func TestOpenTradeHasNoPnl(t *testing.T) {

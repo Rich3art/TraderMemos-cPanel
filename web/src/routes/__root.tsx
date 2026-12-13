@@ -4,6 +4,7 @@ import { ReactQueryDevtoolsPanel } from "@tanstack/react-query-devtools";
 import { createRootRoute } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { AppShell } from "@/app/shell";
+import { BrandingHead } from "@/components/BrandingHead";
 
 export const Route = createRootRoute({
   component: RootComponent,
@@ -12,6 +13,7 @@ export const Route = createRootRoute({
 function RootComponent() {
   return (
     <>
+      <BrandingHead />
       <AppShell />
       {/* VITE_E2E hides the devtools trigger — its overlay intercepts clicks
           and breaks Playwright runs. */}

@@ -7,6 +7,7 @@ import {
   getEditorMarkdown,
   insertImageFromFile,
 } from "./editor/tiptapExtensions";
+import { TextTemplateButton } from "./TextTemplateButton";
 import { Kbd } from "./ui/kbd";
 import "@/components/editor/editor.css";
 
@@ -25,6 +26,7 @@ export interface RichTextEditorProps {
   autoFocus?: boolean;
   readOnly?: boolean;
   showHints?: boolean;
+  showTemplates?: boolean;
   /** Grow to fill a flex parent (drawer bodies) instead of sitting at `minHeight`. */
   fill?: boolean;
 }
@@ -43,6 +45,7 @@ export function RichTextEditor({
   autoFocus = false,
   readOnly = false,
   showHints = !readOnly,
+  showTemplates = !readOnly,
   fill = false,
 }: RichTextEditorProps) {
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -126,6 +129,15 @@ export function RichTextEditor({
 
   editorRef.current = editor;
 
+  const applyTemplate = (body: string) => {
+    if (!editor || readOnly) return;
+    const current = getEditorMarkdown(editor).trim();
+    const next = current ? `${current}\n\n${body}` : body;
+    editor.commands.setContent(next);
+    onChange?.(getEditorMarkdown(editor));
+    editor.commands.focus("end");
+  };
+
   useEffect(() => {
     if (!editor) return;
     editor.setEditable(!readOnly);
@@ -145,7 +157,10 @@ export function RichTextEditor({
       )}
     >
       {!readOnly ? (
-        <FormatToolbar editor={editor} onUploadError={(message) => setUploadError(message)} />
+        <div className="flex items-center justify-between gap-2 border-b border-border/70">
+          <FormatToolbar editor={editor} onUploadError={(message) => setUploadError(message)} />
+          {showTemplates ? <TextTemplateButton className="mr-2" onApply={applyTemplate} /> : null}
+        </div>
       ) : null}
       <EditorContent
         editor={editor}

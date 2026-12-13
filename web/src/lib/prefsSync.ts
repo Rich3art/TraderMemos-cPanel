@@ -1,5 +1,5 @@
 import { preferencesApi, type SyncedPrefs } from "@/lib/api/preferences";
-import { DISPLAY_CURRENCIES, useDisplayPrefs, type DisplayCurrencyCode } from "@/lib/displayPrefs";
+import { DISPLAY_CURRENCIES, useDisplayPrefs } from "@/lib/displayPrefs";
 import { useJournalPrefs } from "@/lib/journalPrefs";
 
 /**
@@ -41,8 +41,11 @@ export function localPrefsSnapshot(): SyncedPrefs {
   };
 }
 
-function isCurrencyCode(value: unknown): value is DisplayCurrencyCode {
-  return typeof value === "string" && (DISPLAY_CURRENCIES as readonly string[]).includes(value);
+function isCurrencyCode(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    (DISPLAY_CURRENCIES as readonly string[]).includes(value.trim().toUpperCase())
+  );
 }
 
 /**
@@ -61,7 +64,7 @@ export function applyRemotePrefs(remote: SyncedPrefs): void {
   if ("displayCurrency" in remote) {
     const v = remote.displayCurrency;
     if (v == null) d.setDisplayCurrency(null);
-    else if (isCurrencyCode(v)) d.setDisplayCurrency(v);
+    else if (isCurrencyCode(v)) d.setDisplayCurrency(v.trim().toUpperCase());
   }
   if (typeof remote.timezone === "string") d.setTimezone(remote.timezone as never);
   if (typeof remote.marketTimezone === "string")

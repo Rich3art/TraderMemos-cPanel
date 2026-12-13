@@ -14,6 +14,8 @@
 export type BrokerConnectKind =
   /** Credentials in the app; fills arrive on a schedule. */
   | "sync"
+  /** A local/VPS terminal posts fills to this server. */
+  | "bridge"
   /** The broker exports a file; we parse it. */
   | "file"
   /** No export at all — trades are typed in. */
@@ -197,18 +199,19 @@ export const BROKERS: BrokerDef[] = [
     key: "metatrader",
     name: "MetaTrader 4 / 5",
     accountBroker: "MetaTrader",
-    kind: "file",
+    kind: "bridge",
     recognised: true,
     brand: "#0B7CBF",
     monogram: "M5",
-    formats: "XLSX or HTML statement",
+    formats: "MT4/MT5 bridge, or XLSX/HTML statement",
     steps: [
-      "Open the Toolbox (MT5) or Terminal (MT4) and select the History tab.",
-      "Set the period, then right-click the grid.",
-      "Choose Report → XLSX (MT5) or Save as Report (MT4).",
+      "In TraderMemos open Settings → API and generate a personal access token.",
+      "Download the MT5 or MT4 bridge file and copy it into MetaTrader's MQL5/Experts or MQL4/Experts folder.",
+      "In MetaTrader open Tools → Options → Expert Advisors and allow WebRequest for this TraderMemos server.",
+      "Attach the bridge to any chart, paste the server URL, account ID, and token, then leave AutoTrading on.",
     ],
-    note: "Deals import in broker server time (EET by default) — set the timezone in the preview if your broker differs.",
-    aliases: ["mt4", "mt5", "metaquotes", "forex"],
+    note: "The bridge syncs from the terminal that runs it. For a one-time catch-up you can still upload an MT5 XLSX or MT4 HTML statement.",
+    aliases: ["mt4", "mt5", "metaquotes", "forex", "expert advisor", "ea"],
   },
   {
     key: "tastytrade",
@@ -345,9 +348,10 @@ export function searchBrokers(query: string): BrokerDef[] {
 
 export const KIND_LABEL: Record<BrokerConnectKind, string> = {
   sync: "Auto-sync",
+  bridge: "Terminal bridge",
   file: "File import",
   manual: "Manual",
 };
 
 /** Ordered so the picker's groups read best-effort-first. */
-export const KIND_ORDER: BrokerConnectKind[] = ["sync", "file", "manual"];
+export const KIND_ORDER: BrokerConnectKind[] = ["sync", "bridge", "file", "manual"];

@@ -11,6 +11,7 @@ import (
 
 func (s *Server) economicEventRoutes(g *echo.Group) {
 	g.GET("/economic-events", s.handleListEconomicEvents)
+	g.GET("/news", s.handleListNews)
 }
 
 type economicEventDTO struct {
@@ -59,8 +60,12 @@ func (s *Server) handleListEconomicEvents(c *echo.Context) error {
 
 	impacts := csvSet(c.QueryParam("impact"))
 	countries := csvSet(c.QueryParam("country"))
+	provider := s.deps.Econ.ProviderName()
 	out := make([]economicEventDTO, 0, len(rows))
 	for _, r := range rows {
+		if provider != "" && r.Provider != provider {
+			continue
+		}
 		if impacts != nil && !impacts[strings.ToLower(r.Impact)] {
 			continue
 		}

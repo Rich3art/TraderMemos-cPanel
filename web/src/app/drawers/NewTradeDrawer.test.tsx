@@ -20,7 +20,14 @@ vi.mock("../../lib/api/attachments", () => ({
   attachmentsApi: { upload: vi.fn<() => Promise<unknown>>() },
 }));
 vi.mock("../../lib/api/ocr", () => ({ ocrApi: { parse: vi.fn<() => Promise<unknown>>() } }));
-vi.mock("@tanstack/react-router", () => ({ useNavigate: () => vi.fn<(...args: any[]) => any>() }));
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ children, to, ...props }: { children: React.ReactNode; to: string }) => (
+    <a href={to} {...props}>
+      {children}
+    </a>
+  ),
+  useNavigate: () => vi.fn<(...args: any[]) => any>(),
+}));
 
 const mockOcrSettings = vi.fn<() => unknown>();
 vi.mock("../../lib/hooks/useOcrSettings", () => ({
@@ -178,6 +185,8 @@ describe("NewTradeDrawer", () => {
 
     const session = screen.getByLabelText("Session");
     expect(session).toHaveValue("");
+    await user.selectOptions(session, "Sydney");
+    expect(session).toHaveValue("Sydney");
     await user.selectOptions(session, "Asia");
     expect(session).toHaveValue("Asia");
     await user.selectOptions(session, "London");
@@ -212,6 +221,37 @@ describe("NewTradeDrawer", () => {
     expect(await screen.findByTestId("after-save-result-preview")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Add symbol" }));
     expect(await screen.findByTestId("batch-trade-result-preview")).toBeVisible();
+  });
+
+  it("adds a closing fill by default so result P&L calculates", async () => {
+    const user = userEvent.setup();
+    wrap(<NewTradeDrawer />);
+    await user.type(screen.getByLabelText("Symbol"), "AAPL");
+    await user.type(screen.getByLabelText("Qty row 1"), "10");
+    await user.type(screen.getByLabelText("Price row 1"), "100");
+    await user.click(screen.getByRole("button", { name: "Add execution row symbol 1" }));
+    await user.type(screen.getByLabelText("Qty row 2"), "10");
+    await user.type(screen.getByLabelText("Price row 2"), "110");
+    await waitFor(() => expect(screen.getAllByText("+$100.00").length).toBeGreaterThanOrEqual(2));
+  });
+
+  it("infers the market from the symbol instead of asking for a market", async () => {
+    const user = userEvent.setup();
+    wrap(<NewTradeDrawer />);
+    expect(screen.queryByRole("combobox", { name: "Market symbol 1" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Auto market symbol 1")).toHaveTextContent("STOCK");
+
+    await user.type(screen.getByLabelText("Symbol"), "BTCUSDT");
+    expect(screen.getByLabelText("Auto market symbol 1")).toHaveTextContent("CRYPTO");
+    await user.type(screen.getByLabelText("Qty row 1"), "1");
+    await user.type(screen.getByLabelText("Price row 1"), "100000");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(mockedCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ symbol: "BTCUSDT", instrument_type: "crypto" }),
+      ),
+    );
   });
 
   it("shows validation errors for an empty form", async () => {
@@ -451,7 +491,6 @@ describe("NewTradeDrawer", () => {
     await userEvent.type(screen.getByLabelText("Qty row 1"), "10");
     await userEvent.type(screen.getByLabelText("Price row 1"), "100");
     await userEvent.click(screen.getByRole("button", { name: "Add execution row symbol 1" }));
-    await userEvent.click(screen.getByRole("button", { name: "Toggle action symbol 1 row 2" }));
     await userEvent.type(screen.getByLabelText("Qty row 2"), "10");
     await userEvent.type(screen.getByLabelText("Price row 2"), "110");
     await userEvent.click(screen.getByRole("button", { name: "Add symbol" }));
@@ -459,7 +498,6 @@ describe("NewTradeDrawer", () => {
     await userEvent.type(screen.getByLabelText("Qty symbol 2 row 1"), "2");
     await userEvent.type(screen.getByLabelText("Price symbol 2 row 1"), "200");
     await userEvent.click(screen.getByRole("button", { name: "Add execution row symbol 2" }));
-    await userEvent.click(screen.getByRole("button", { name: "Toggle action symbol 2 row 2" }));
     await userEvent.type(screen.getByLabelText("Qty symbol 2 row 2"), "2");
     await userEvent.type(screen.getByLabelText("Price symbol 2 row 2"), "210");
     expect(await screen.findByTestId("batch-trade-result-preview")).toBeVisible();

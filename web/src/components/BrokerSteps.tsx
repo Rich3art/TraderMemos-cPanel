@@ -21,9 +21,10 @@ export function BrokerSteps({ broker }: { broker: BrokerDef }) {
       ) : null}
       {/* Only meaningful where a file gets mapped — a Flex sync has no columns
           for the trader to bind. */}
-      {broker.recognised && broker.kind === "file" ? (
+      {broker.recognised && (broker.kind === "file" || broker.kind === "bridge") ? (
         <p className="text-[11px] leading-relaxed text-muted-foreground">
-          We recognise this export&apos;s layout — the column mapping fills itself in.
+          We recognise this export&apos;s layout — the column mapping fills itself in when you use
+          statement upload.
         </p>
       ) : null}
     </div>

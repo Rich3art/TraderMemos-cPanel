@@ -22,6 +22,10 @@ func (s *Server) authRoutes(g *echo.Group) {
 	g.POST("/auth/register", s.handleRegister)
 	g.POST("/auth/login", s.handleLogin)
 	g.POST("/auth/refresh", s.handleRefresh)
+	g.POST("/auth/email/resend", s.handleResendEmailVerification)
+	g.POST("/auth/email/verify", s.handleVerifyEmail)
+	g.GET("/auth/google/start", s.handleGoogleStart)
+	g.GET("/auth/google/callback", s.handleGoogleCallback)
 }
 
 func (s *Server) handleSetupStatus(c *echo.Context) error {
@@ -41,10 +45,11 @@ func (s *Server) handleSetupStatus(c *echo.Context) error {
 		return Fail(http.StatusInternalServerError, "internal", "could not count users", nil)
 	}
 	return c.JSON(http.StatusOK, map[string]any{
-		"needs_setup":         needs,
-		"registration_open":   open,
-		"user_count":          n,
-		"min_password_length": auth.MinPasswordLen,
+		"needs_setup":          needs,
+		"registration_open":    open,
+		"user_count":           n,
+		"min_password_length":  auth.MinPasswordLen,
+		"google_login_enabled": s.googleOAuthConfigured(),
 	})
 }
 
@@ -134,7 +139,22 @@ func (s *Server) handleRegister(c *echo.Context) error {
 	if err != nil {
 		return Fail(http.StatusConflict, "conflict", "could not register", nil)
 	}
-	return c.JSON(http.StatusCreated, map[string]any{"id": u.ID, "email": u.Email, "is_admin": u.IsAdmin == 1})
+	sent, err := s.sendEmailVerification(c, u)
+	if err != nil {
+		return Fail(http.StatusBadGateway, "email_failed", "could not send verification email", nil)
+	}
+	if !sent {
+		if u, err = s.deps.Store.MarkUserEmailVerified(c.Request().Context(), u.ID); err != nil {
+			return Fail(http.StatusInternalServerError, "internal", "could not complete registration", nil)
+		}
+	}
+	return c.JSON(http.StatusCreated, map[string]any{
+		"id":                          u.ID,
+		"email":                       u.Email,
+		"is_admin":                    u.IsAdmin == 1,
+		"email_verification_required": sent,
+		"verification_email_sent":     sent,
+	})
 }
 
 func (s *Server) handleLogin(c *echo.Context) error {
@@ -142,7 +162,7 @@ func (s *Server) handleLogin(c *echo.Context) error {
 	if err := c.Bind(&in); err != nil {
 		return Fail(http.StatusBadRequest, "bad_request", "invalid body", nil)
 	}
-	toks, _, err := s.deps.Auth.Login(c.Request().Context(), in.Email, in.Password, in.TotpCode)
+	toks, u, err := s.deps.Auth.Login(c.Request().Context(), in.Email, in.Password, in.TotpCode)
 	// A distinct code, not a generic 401: the client has to know to ask for a
 	// code rather than tell the user their password was wrong. Only reachable
 	// once the password has already checked out.
@@ -154,6 +174,9 @@ func (s *Server) handleLogin(c *echo.Context) error {
 	}
 	if err != nil {
 		return Fail(http.StatusUnauthorized, "unauthorized", "invalid credentials", nil)
+	}
+	if u.EmailVerified != 1 {
+		return Fail(http.StatusForbidden, "email_unverified", "verify your email address before signing in", nil)
 	}
 	return c.JSON(http.StatusOK, toks)
 }

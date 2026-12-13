@@ -15,6 +15,7 @@ import { cn } from "@/lib/cn";
 
 const GROUP_HINT: Record<BrokerConnectKind, string> = {
   sync: "Connect once — new fills arrive on their own.",
+  bridge: "Install a small terminal bridge; fills post to your server.",
   file: "Export a file from the broker; we read the columns for you.",
   manual: "No export needed.",
 };

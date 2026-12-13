@@ -1,4 +1,4 @@
-import { apiFetch } from "./client";
+import { apiFetch, apiRawGet } from "./client";
 import type { Tokens } from "./types";
 
 export interface SetupStatus {
@@ -6,6 +6,7 @@ export interface SetupStatus {
   registration_open: boolean;
   user_count: number;
   min_password_length: number;
+  google_login_enabled?: boolean;
 }
 
 export interface SetupAccountInput {
@@ -24,6 +25,7 @@ export interface Me {
   created_at: string;
   /** Whether an authenticator app is enrolled — see POST /me/totp/start. */
   totp_enabled: boolean;
+  permissions: string[];
 }
 
 /** POST /me/totp/start — a candidate secret, not yet stored server-side. */
@@ -40,6 +42,7 @@ export interface SetupResult extends Tokens {
 }
 
 const SETUP_STATUS_TTL_MS = 5_000;
+const SETUP_STATUS_TIMEOUT_MS = 8_000;
 let setupStatusCache: { at: number; data: SetupStatus } | null = null;
 let setupStatusInFlight: Promise<SetupStatus> | null = null;
 
@@ -54,14 +57,21 @@ async function fetchSetupStatus(): Promise<SetupStatus> {
     return setupStatusCache.data;
   }
   if (!setupStatusInFlight) {
-    setupStatusInFlight = apiFetch<SetupStatus>("/setup/status")
-      .then((data) => {
+    setupStatusInFlight = (async () => {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), SETUP_STATUS_TIMEOUT_MS);
+      try {
+        const data = await apiFetch<SetupStatus>("/setup/status", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
         setupStatusCache = { at: Date.now(), data };
         return data;
-      })
-      .finally(() => {
+      } finally {
+        window.clearTimeout(timeout);
         setupStatusInFlight = null;
-      });
+      }
+    })();
   }
   return setupStatusInFlight;
 }
@@ -77,9 +87,19 @@ export const authApi = {
     return result;
   },
   register: (email: string, password: string) =>
-    apiFetch<{ id: string; email: string }>("/auth/register", {
+    apiFetch<{ id: string; email: string; email_verification_required?: boolean; verification_email_sent?: boolean }>("/auth/register", {
       method: "POST",
       body: JSON.stringify({ email, password }),
+    }),
+  verifyEmail: (token: string) =>
+    apiFetch<{ ok: boolean }>("/auth/email/verify", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+  resendEmailVerification: (email: string) =>
+    apiFetch<{ ok: boolean; verification_email_sent?: boolean; already_verified?: boolean }>("/auth/email/resend", {
+      method: "POST",
+      body: JSON.stringify({ email }),
     }),
   /** `totpCode` goes on the second leg, after a 401 with code `totp_required`. */
   login: (email: string, password: string, totpCode?: string) =>
@@ -92,6 +112,12 @@ export const authApi = {
       }),
     }),
   me: () => apiFetch<Me>("/me"),
+  exportMyData: () => apiRawGet("/me/privacy/export"),
+  deleteMyData: (confirmation: string) =>
+    apiFetch<void>("/me/privacy", {
+      method: "DELETE",
+      body: JSON.stringify({ confirmation }),
+    }),
   /**
    * Returns a fresh token pair: the change invalidates every token minted
    * against the old password, including the one this request carried, so the

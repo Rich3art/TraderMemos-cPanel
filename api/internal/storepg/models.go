@@ -107,6 +107,12 @@ type ChecklistTemplate struct {
 	Content   string    `json:"content"`
 }
 
+type PsychologyQuestionSetting struct {
+	UserID    string    `json:"user_id"`
+	Questions string    `json:"questions"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type CoachReview struct {
 	ID         string    `json:"id"`
 	UserID     string    `json:"user_id"`
@@ -138,6 +144,32 @@ type EconomicEvent struct {
 	Previous  string `json:"previous"`
 	Actual    string `json:"actual"`
 	FetchedAt string `json:"fetched_at"`
+}
+
+type Feedback struct {
+	ID        string    `json:"id"`
+	UserID    string    `json:"user_id"`
+	Body      string    `json:"body"`
+	Page      string    `json:"page"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type GetFundedListing struct {
+	ID           string    `json:"id"`
+	FirmName     string    `json:"firm_name"`
+	Heading      string    `json:"heading"`
+	Description  string    `json:"description"`
+	Content      string    `json:"content"`
+	ImageUrl     string    `json:"image_url"`
+	AffiliateUrl string    `json:"affiliate_url"`
+	CtaLabel     string    `json:"cta_label"`
+	PromoCode    string    `json:"promo_code"`
+	DisplayOrder int64     `json:"display_order"`
+	Published    int64     `json:"published"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 type Execution struct {
@@ -249,10 +281,21 @@ type PropSetting struct {
 	UpdatedAt      time.Time       `json:"updated_at"`
 }
 
+type ChartAnnotation struct {
+	UserID     string    `json:"user_id"`
+	EntityType string    `json:"entity_type"`
+	EntityID   string    `json:"entity_id"`
+	Symbol     string    `json:"symbol"`
+	Interval   string    `json:"interval"`
+	Drawings   string    `json:"drawings"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
 type RiskRule struct {
 	UserID                string          `json:"user_id"`
 	MaxRiskPerTrade       sql.NullFloat64 `json:"max_risk_per_trade"`
 	MaxDailyLoss          sql.NullFloat64 `json:"max_daily_loss"`
+	MaxDailyDrawdown      sql.NullFloat64 `json:"max_daily_drawdown"`
 	MaxOpenRisk           sql.NullFloat64 `json:"max_open_risk"`
 	DefaultAccountRiskPct sql.NullFloat64 `json:"default_account_risk_pct"`
 	UpdatedAt             time.Time       `json:"updated_at"`
@@ -272,6 +315,17 @@ type Setup struct {
 	TargetPrice sql.NullFloat64 `json:"target_price"`
 	StopPrice   sql.NullFloat64 `json:"stop_price"`
 	Checklist   string          `json:"checklist"`
+}
+
+type SetupAttachment struct {
+	ID          string    `json:"id"`
+	UserID      string    `json:"user_id"`
+	SetupID     string    `json:"setup_id"`
+	Filename    string    `json:"filename"`
+	ContentType string    `json:"content_type"`
+	SizeBytes   int64     `json:"size_bytes"`
+	StorageKey  string    `json:"storage_key"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 type ShareLink struct {
@@ -365,12 +419,14 @@ type TradeTag struct {
 }
 
 type User struct {
-	ID           string         `json:"id"`
-	Email        string         `json:"email"`
-	PasswordHash string         `json:"password_hash"`
-	TotpSecret   sql.NullString `json:"totp_secret"`
-	CreatedAt    time.Time      `json:"created_at"`
-	IsAdmin      int64          `json:"is_admin"`
+	ID            string         `json:"id"`
+	Email         string         `json:"email"`
+	PasswordHash  string         `json:"password_hash"`
+	TotpSecret    sql.NullString `json:"totp_secret"`
+	CreatedAt     time.Time      `json:"created_at"`
+	IsAdmin       int64          `json:"is_admin"`
+	EmailVerified int64          `json:"email_verified"`
+	GoogleSub     string         `json:"google_sub"`
 }
 
 type UserPreference struct {

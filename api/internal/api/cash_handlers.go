@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 	"uuid"
 
@@ -22,6 +23,7 @@ func (s *Server) cashRoutes(g *echo.Group) {
 	g.GET("/cash-transactions", s.handleListCash)
 	g.PUT("/cash-transactions/:id", s.handleUpdateCash)
 	g.DELETE("/cash-transactions/:id", s.handleDeleteCash)
+	g.POST("/metatrader/cash-movements", s.handleCreateMetaTraderCash)
 }
 
 type cashDTO struct {
@@ -60,6 +62,16 @@ type createCashReq struct {
 	TradeID    string    `json:"trade_id"`
 }
 
+type createMetaTraderCashReq struct {
+	AccountID  string    `json:"account_id"`
+	ExternalID string    `json:"external_id"`
+	Type       string    `json:"type"`
+	Amount     float64   `json:"amount"`
+	Currency   string    `json:"currency"`
+	OccurredAt time.Time `json:"occurred_at"`
+	Note       string    `json:"note"`
+}
+
 func (s *Server) handleCreateCash(c *echo.Context) error {
 	var in createCashReq
 	if err := c.Bind(&in); err != nil {
@@ -89,6 +101,53 @@ func (s *Server) handleCreateCash(c *echo.Context) error {
 		ID: uuid.New().String(), UserID: uid, AccountID: in.AccountID,
 		Type: in.Type, Amount: in.Amount, Currency: in.Currency,
 		OccurredAt: in.OccurredAt, Note: in.Note, TradeID: tradeID,
+	})
+	if err != nil {
+		return Fail(http.StatusInternalServerError, "internal", "could not insert cash transaction", nil)
+	}
+	return c.JSON(http.StatusCreated, toCashDTO(tx))
+}
+
+func (s *Server) handleCreateMetaTraderCash(c *echo.Context) error {
+	var in createMetaTraderCashReq
+	if err := c.Bind(&in); err != nil {
+		return Fail(http.StatusBadRequest, "bad_request", "invalid body", nil)
+	}
+	in.AccountID = strings.TrimSpace(in.AccountID)
+	in.ExternalID = strings.TrimSpace(in.ExternalID)
+	in.Type = strings.TrimSpace(in.Type)
+	in.Currency = strings.ToUpper(strings.TrimSpace(in.Currency))
+	in.Note = strings.TrimSpace(in.Note)
+	if in.AccountID == "" || in.ExternalID == "" || !validCashTypes[in.Type] {
+		return Fail(http.StatusBadRequest, "bad_request", "account_id, external_id, and a valid type are required", nil)
+	}
+	if in.Currency == "" {
+		in.Currency = "USD"
+	}
+	if in.OccurredAt.IsZero() {
+		return Fail(http.StatusBadRequest, "bad_request", "occurred_at is required", nil)
+	}
+	if in.Amount == 0 {
+		return Fail(http.StatusBadRequest, "bad_request", "amount must not be zero", nil)
+	}
+	uid := auth.UserID(c)
+	if err := s.assertAccount(c.Request().Context(), uid, in.AccountID); err != nil {
+		return Fail(http.StatusNotFound, "not_found", "account not found", nil)
+	}
+
+	importID := sql.NullString{String: "metatrader:" + in.ExternalID, Valid: true}
+	if existing, err := s.deps.Store.GetCashTransactionByImportBatch(c.Request().Context(), store.GetCashTransactionByImportBatchParams{
+		UserID: uid, AccountID: in.AccountID, ImportBatchID: importID,
+	}); err == nil {
+		return c.JSON(http.StatusOK, toCashDTO(existing))
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return Fail(http.StatusInternalServerError, "internal", "could not check cash transaction", nil)
+	}
+
+	tx, err := s.deps.Store.InsertCashTransaction(c.Request().Context(), store.InsertCashTransactionParams{
+		ID: uuid.New().String(), UserID: uid, AccountID: in.AccountID,
+		Type: in.Type, Amount: in.Amount, Currency: in.Currency,
+		OccurredAt: in.OccurredAt, Note: in.Note, ImportBatchID: importID,
 	})
 	if err != nil {
 		return Fail(http.StatusInternalServerError, "internal", "could not insert cash transaction", nil)

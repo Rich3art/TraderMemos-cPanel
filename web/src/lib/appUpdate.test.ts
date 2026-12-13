@@ -6,33 +6,12 @@ import {
   type SerwistLike,
   useAppUpdate,
 } from "./appUpdate";
-import type { GitHubRelease } from "./releases";
 
-vi.mock("./releases", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./releases")>();
-  return {
-    ...actual,
-    fetchLatestRelease: vi.fn<() => Promise<GitHubRelease | null>>(async () => null),
-  };
-});
 vi.mock("./hooks/useApiHealth", () => ({
-  fetchApiHealth: vi.fn<() => Promise<null>>(async () => null),
+  fetchApiHealth: vi.fn<() => Promise<{ version: string } | null>>(async () => null),
 }));
 
-import { fetchLatestRelease } from "./releases";
-
-function release(version: string): GitHubRelease {
-  return {
-    version,
-    tag: `v${version}`,
-    name: `v${version}`,
-    body: "",
-    excerpt: "",
-    publishedAt: "2026-08-01T00:00:00Z",
-    url: `https://example.com/releases/v${version}`,
-    prerelease: false,
-  };
-}
+import { fetchApiHealth } from "./hooks/useApiHealth";
 
 afterEach(() => {
   useAppUpdate.setState({
@@ -90,13 +69,15 @@ describe("dismiss", () => {
     expect(useAppUpdate.getState().dismissed).toBe(false);
   });
 
-  it("is untouched by periodic release checks", async () => {
+  it("is untouched by local service-worker and API checks", async () => {
     useAppUpdate.getState().setSwReady(true);
     useAppUpdate.getState().dismiss();
 
-    vi.mocked(fetchLatestRelease).mockResolvedValue(release("99.0.0"));
+    vi.mocked(fetchApiHealth).mockResolvedValue({ status: "ok", version: "99.0.0" });
     await useAppUpdate.getState().checkForUpdates();
-    expect(useAppUpdate.getState().webBehind).toBe(true);
+    expect(useAppUpdate.getState().versionMismatch).toBe(true);
+    expect(useAppUpdate.getState().remote).toBeNull();
+    expect(useAppUpdate.getState().remoteNewer).toBe(false);
     expect(useAppUpdate.getState().dismissed).toBe(true);
   });
 });

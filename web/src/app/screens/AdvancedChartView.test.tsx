@@ -20,9 +20,17 @@ vi.mock("../../lib/hooks/useMarketBars", async (importOriginal) => {
 });
 
 vi.mock("../../components/charts/TradeChart", () => ({
-  TradeChart: ({ symbol, interval }: { symbol: string; interval: BarInterval }) => (
+  TradeChart: ({
+    symbol,
+    interval,
+    drawingTools,
+  }: {
+    symbol: string;
+    interval: BarInterval;
+    drawingTools?: boolean;
+  }) => (
     <div data-testid="chart">
-      {symbol}:{interval}
+      {symbol}:{interval}:{drawingTools ? "draw" : "nodraw"}
     </div>
   ),
 }));
@@ -54,7 +62,7 @@ describe("AdvancedChartView", () => {
     expect(onSymbolChange).toHaveBeenCalledWith("NVDA");
   });
 
-  it("renders the chart for the routed symbol and interval", () => {
+  it("does not auto-load the routed symbol", () => {
     render(
       <AdvancedChartView
         symbol="NVDA"
@@ -63,9 +71,53 @@ describe("AdvancedChartView", () => {
         onIntervalChange={noop}
       />,
     );
-    expect(screen.getByTestId("chart")).toHaveTextContent("NVDA:15");
-    const call = useMarketBarsMock.mock.calls.at(-1)?.[0] as { enabled: boolean; symbol: string };
+    expect(screen.queryByTestId("chart")).not.toBeInTheDocument();
+    const call = useMarketBarsMock.mock.calls.at(-1)?.[0] as {
+      enabled: boolean;
+      symbol: string;
+      instrument_type: string;
+    };
     expect(call.symbol).toBe("NVDA");
+    expect(call.instrument_type).toBe("stock");
+    expect(call.enabled).toBe(false);
+  });
+
+  it("loads the routed symbol after clicking Load", async () => {
+    render(
+      <AdvancedChartView
+        symbol="NVDA"
+        interval="15"
+        onSymbolChange={noop}
+        onIntervalChange={noop}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Load" }));
+    expect(screen.getByTestId("chart")).toHaveTextContent("NVDA:15:draw");
+    const call = useMarketBarsMock.mock.calls.at(-1)?.[0] as {
+      enabled: boolean;
+    };
     expect(call.enabled).toBe(true);
+  });
+
+  it.each([
+    ["BTCUSDT", "crypto"],
+    ["EURUSD", "forex"],
+    ["/ESZ6", "future"],
+  ])("infers %s as %s for market data", (symbol, instrumentType) => {
+    render(
+      <AdvancedChartView
+        symbol={symbol}
+        interval="60"
+        onSymbolChange={noop}
+        onIntervalChange={noop}
+      />,
+    );
+    const call = useMarketBarsMock.mock.calls.at(-1)?.[0] as {
+      symbol: string;
+      instrument_type: string;
+    };
+    expect(call.symbol).toBe(symbol);
+    expect(call.instrument_type).toBe(instrumentType);
   });
 });

@@ -1,6 +1,6 @@
 import { useForm } from "@tanstack/react-form";
 import { X } from "lucide-react";
-import { useEffect } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import {
   Drawer,
   DrawerBody,
@@ -15,11 +15,28 @@ import { SegmentedControl } from "@/components/SegmentedControl";
 import { fieldError, Field } from "@/components/Field";
 import { AmountInput } from "@/components/AmountInput";
 import { FormInput, FormTextarea } from "@/components/FormInput";
+import {
+  fileToScreenshotItem,
+  JournalScreenshotUpload,
+  type ScreenshotAttachmentItem,
+} from "@/components/JournalScreenshotUpload";
 import { useToastManager } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
 import { parseAmountToNumber } from "@/lib/amountInput";
-import { useCreateSetup, useUpdateSetup } from "@/lib/hooks/useSetups";
-import { useUI } from "@/lib/ui";
+import { chartAnnotationsApi } from "@/lib/api/chartAnnotations";
+import { setupsApi } from "@/lib/api/setups";
+import type { BarInterval } from "@/lib/api/market";
+import { capScreenshots, useJournalPrefs } from "@/lib/journalPrefs";
+import {
+  useCreateSetup,
+  useDeleteSetupAttachment,
+  useSetupAttachments,
+  useUpdateSetup,
+  useUploadSetupAttachment,
+} from "@/lib/hooks/useSetups";
+import { snapChartTime, useMarketBars } from "@/lib/hooks/useMarketBars";
+import { inferMarketFromSymbol } from "@/lib/marketInference";
+import { type SetupDirection, useUI } from "@/lib/ui";
 
 /** Checklist textarea → one trimmed item per non-empty line. */
 function parseChecklist(text: string): string[] {
@@ -33,11 +50,103 @@ const EMPTY_VALUES = {
   name: "",
   thesis: "",
   symbol: "",
-  direction: "long" as "long" | "short",
+  direction: "long" as SetupDirection,
   target: "",
   stop: "",
   checklistText: "",
 };
+
+const SETUP_CHART_INTERVAL: BarInterval = "240";
+const SETUP_CHART_LOOKBACK_MS = 180 * 86_400_000;
+const SetupTradeChart = lazy(() =>
+  import("@/components/charts/TradeChart").then((m) => ({ default: m.TradeChart })),
+);
+const readStoredChartDrawings = () =>
+  import("@/components/charts/TradeChart").then((m) => m.readStoredChartDrawings);
+const clearStoredChartDrawings = () =>
+  import("@/components/charts/TradeChart").then((m) => m.clearStoredChartDrawings);
+
+function valuesFromDraft(draft: NonNullable<ReturnType<typeof useUI.getState>["setupDraft"]>) {
+  return {
+    name: draft.name,
+    thesis: draft.thesis,
+    symbol: draft.symbol,
+    direction: draft.direction || "unknown",
+    target: draft.target,
+    stop: draft.stop,
+    checklistText: draft.checklistText,
+  };
+}
+
+function setupChartWindow() {
+  const to = new Date();
+  const from = new Date(to.getTime() - SETUP_CHART_LOOKBACK_MS);
+  return { from: snapChartTime(from.toISOString()), to: snapChartTime(to.toISOString()) };
+}
+
+function SetupSymbolChart({
+  symbol,
+  target,
+  stop,
+  setupId,
+}: {
+  symbol: string;
+  target: string;
+  stop: string;
+  setupId?: string | null;
+}) {
+  const cleanSymbol = symbol.trim().toUpperCase();
+  const [loadedSymbol, setLoadedSymbol] = useState("");
+  const chartLoaded = loadedSymbol === cleanSymbol;
+  const range = useMemo(() => setupChartWindow(), [cleanSymbol]);
+  const barsQ = useMarketBars({
+    symbol: cleanSymbol,
+    instrument_type: inferMarketFromSymbol(cleanSymbol),
+    from: range.from,
+    to: range.to,
+    interval: SETUP_CHART_INTERVAL,
+    enabled: cleanSymbol.length > 0 && chartLoaded,
+  });
+
+  if (!cleanSymbol) return null;
+
+  return (
+    <div className="rounded-lg bg-card p-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-sm font-medium text-foreground">Setup chart</div>
+          <div className="text-xs text-muted-foreground">{cleanSymbol}</div>
+        </div>
+        <Button type="button" size="sm" variant="soft" onClick={() => setLoadedSymbol(cleanSymbol)}>
+          Load chart
+        </Button>
+      </div>
+      {chartLoaded ? (
+        <Suspense fallback={<div className="h-[260px] rounded-lg bg-muted" aria-label="Loading setup chart" />}>
+          <SetupTradeChart
+            symbol={cleanSymbol}
+            bars={barsQ.data?.bars}
+            fills={[]}
+            loading={barsQ.isLoading}
+            error={barsQ.isError}
+            errorMessage={barsQ.error instanceof Error ? barsQ.error.message : undefined}
+            targetPrice={parseAmountToNumber(target)}
+            stopPrice={parseAmountToNumber(stop)}
+            interval={SETUP_CHART_INTERVAL}
+            height={260}
+            hideHeaderLabel
+            drawingTools
+            annotationScope={setupId ? { entityType: "setup", entityId: setupId } : null}
+          />
+        </Suspense>
+      ) : (
+        <div className="flex h-[260px] items-center justify-center rounded-lg border border-dashed border-border bg-muted/20 px-4 text-center text-sm text-muted-foreground">
+          Click Load chart to fetch market data and add drawings.
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function NewSetupDrawer() {
   const open = useUI((s) => s.modal === "new-setup");
@@ -48,10 +157,19 @@ export function NewSetupDrawer() {
   const updateSetup = useUpdateSetup();
   const editingId = setupDraft?.id ?? null;
   const isEdit = editingId != null;
+  const maxScreenshots = useJournalPrefs((s) => s.maxScreenshotsPerTrade);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const setupAttachments = useSetupAttachments(editingId);
+  const uploadSetupAttachment = useUploadSetupAttachment(editingId);
+  const deleteSetupAttachment = useDeleteSetupAttachment(editingId);
+
+  const existingAttachments = isEdit
+    ? (setupAttachments.data ?? setupDraft?.attachments ?? [])
+    : [];
 
   const form = useForm({
     formId: "new-setup",
-    defaultValues: EMPTY_VALUES,
+    defaultValues: setupDraft ? valuesFromDraft(setupDraft) : EMPTY_VALUES,
     onSubmit: async ({ value }) => {
       const checklist = parseChecklist(value.checklistText);
       const body = {
@@ -65,12 +183,33 @@ export function NewSetupDrawer() {
         checklist,
       };
       try {
+        let savedId = editingId;
         if (editingId) {
           await updateSetup.mutateAsync({ id: editingId, body });
           toast.add({ title: "Setup updated", description: body.name });
         } else {
-          await createSetup.mutateAsync(body);
+          const created = await createSetup.mutateAsync(body);
+          savedId = created.id;
           toast.add({ title: "Setup created", description: body.name });
+        }
+        if (savedId) {
+          const readDrawings = await readStoredChartDrawings();
+          const clearDrawings = await clearStoredChartDrawings();
+          const drawings = readDrawings(body.symbol ?? "", SETUP_CHART_INTERVAL);
+          if (drawings.length > 0) {
+            await chartAnnotationsApi.save(
+              { entityType: "setup", entityId: savedId },
+              body.symbol ?? "",
+              SETUP_CHART_INTERVAL,
+              drawings,
+            );
+            clearDrawings(body.symbol ?? "", SETUP_CHART_INTERVAL);
+          }
+          for (const file of capScreenshots(pendingFiles, maxScreenshots)) {
+            const fd = new FormData();
+            fd.append("file", file);
+            await setupsApi.uploadAttachment(savedId, fd);
+          }
         }
         close();
       } catch (e) {
@@ -85,26 +224,42 @@ export function NewSetupDrawer() {
   useEffect(() => {
     if (!open) return;
     if (setupDraft) {
-      form.reset({
-        name: setupDraft.name,
-        thesis: setupDraft.thesis,
-        symbol: setupDraft.symbol,
-        direction: setupDraft.direction,
-        target: setupDraft.target,
-        stop: setupDraft.stop,
-        checklistText: setupDraft.checklistText,
-      });
+      form.reset(valuesFromDraft(setupDraft));
     } else {
       form.reset(EMPTY_VALUES);
     }
+    setPendingFiles([]);
   }, [open, setupDraft, form]);
 
   function close() {
     form.reset(EMPTY_VALUES);
+    setPendingFiles([]);
     closeModal();
   }
 
-  const pending = createSetup.isPending || updateSetup.isPending;
+  const pending = createSetup.isPending || updateSetup.isPending || uploadSetupAttachment.isPending;
+  const existingItems = useMemo<ScreenshotAttachmentItem[]>(
+    () =>
+      existingAttachments.map((att) => ({
+        key: att.id,
+        name: att.filename,
+        sizeBytes: att.size_bytes,
+        attachmentId: att.id,
+        onRemove: isEdit ? () => deleteSetupAttachment.mutate(att.id) : undefined,
+      })),
+    [deleteSetupAttachment, existingAttachments, isEdit],
+  );
+  const screenshotItems = useMemo<ScreenshotAttachmentItem[]>(
+    () => [
+      ...existingItems,
+      ...pendingFiles.map((file, index) =>
+        fileToScreenshotItem(file, () =>
+          setPendingFiles((files) => files.filter((_, i) => i !== index)),
+        ),
+      ),
+    ],
+    [existingItems, pendingFiles],
+  );
 
   const submitError =
     (createSetup.isError && createSetup.error instanceof Error
@@ -205,9 +360,10 @@ export function NewSetupDrawer() {
                       size="md"
                       fullWidth
                       value={field.state.value}
-                      onChange={(v) => field.handleChange(v as "long" | "short")}
+                      onChange={(v) => field.handleChange(v as SetupDirection)}
                       options={[
                         { value: "long", label: "↗ LONG" },
+                        { value: "unknown", label: "? UNKNOWN" },
                         { value: "short", label: "↘ SHORT" },
                       ]}
                       tones={{ long: "pos", short: "neg" }}
@@ -249,6 +405,12 @@ export function NewSetupDrawer() {
               </form.Field>
             </div>
 
+            <form.Subscribe selector={(s) => [s.values.symbol, s.values.target, s.values.stop]}>
+              {([symbol, target, stop]) => (
+                <SetupSymbolChart symbol={symbol} target={target} stop={stop} setupId={editingId} />
+              )}
+            </form.Subscribe>
+
             <form.Field name="thesis">
               {(field) => (
                 <Field label="Thesis" htmlFor="ns-thesis">
@@ -258,6 +420,8 @@ export function NewSetupDrawer() {
                     value={field.state.value}
                     onBlur={field.handleBlur}
                     onChange={(e) => field.handleChange(e.target.value)}
+                    templates
+                    onTemplateApply={field.handleChange}
                     placeholder="Why this setup? Entry criteria, invalidation…"
                     rows={3}
                   />
@@ -284,6 +448,8 @@ export function NewSetupDrawer() {
                       value={field.state.value}
                       onBlur={field.handleBlur}
                       onChange={(e) => field.handleChange(e.target.value)}
+                      templates
+                      onTemplateApply={field.handleChange}
                       placeholder={"Above VWAP\nRelative volume > 2"}
                       rows={4}
                     />
@@ -291,6 +457,33 @@ export function NewSetupDrawer() {
                 );
               }}
             </form.Field>
+
+            <Field
+              label={
+                maxScreenshots != null
+                  ? `Screenshots (${screenshotItems.length}/${maxScreenshots})`
+                  : `Screenshots (${screenshotItems.length})`
+              }
+              description="Attach chart examples for this setup."
+            >
+              <JournalScreenshotUpload
+                items={screenshotItems}
+                onAddFiles={(incoming) =>
+                  setPendingFiles((files) =>
+                    capScreenshots(
+                      [...files, ...incoming],
+                      maxScreenshots == null ? null : Math.max(maxScreenshots - existingItems.length, 0),
+                    ),
+                  )
+                }
+                disabled={pending || deleteSetupAttachment.isPending}
+                uploading={pending}
+                maxCount={maxScreenshots}
+                inputTestId="setup-screenshot-input"
+                addLabel="Add setup screenshots"
+                fileUrlForId={setupsApi.attachmentFileUrl}
+              />
+            </Field>
 
             {submitError && (
               <p role="alert" className="m-0 text-xs text-destructive">

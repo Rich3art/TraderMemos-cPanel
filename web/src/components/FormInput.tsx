@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/cn";
+import { TextTemplateButton } from "./TextTemplateButton";
 
 export const FormInput = forwardRef<HTMLInputElement, ComponentProps<"input">>(function FormInput(
   { className, ...props },
@@ -12,9 +13,30 @@ export const FormInput = forwardRef<HTMLInputElement, ComponentProps<"input">>(f
   return <Input ref={ref} className={cn("w-full", className)} {...props} />;
 });
 
-export const FormTextarea = forwardRef<HTMLTextAreaElement, ComponentProps<"textarea">>(
-  function FormTextarea({ className, ...props }, ref) {
-    return <Textarea ref={ref} className={cn("w-full resize-y", className)} {...props} />;
+type FormTextareaProps = ComponentProps<"textarea"> & {
+  templates?: boolean;
+  onTemplateApply?: (nextValue: string) => void;
+};
+
+export const FormTextarea = forwardRef<HTMLTextAreaElement, FormTextareaProps>(
+  function FormTextarea({ className, templates = false, onTemplateApply, value, ...props }, ref) {
+    const applyTemplate = (body: string) => {
+      const current = typeof value === "string" ? value.trim() : "";
+      onTemplateApply?.(current ? `${current}\n\n${body}` : body);
+    };
+
+    if (!templates) {
+      return <Textarea ref={ref} className={cn("w-full resize-y", className)} value={value} {...props} />;
+    }
+
+    return (
+      <div className="space-y-2">
+        <div className="flex justify-end">
+          <TextTemplateButton onApply={applyTemplate} />
+        </div>
+        <Textarea ref={ref} className={cn("w-full resize-y", className)} value={value} {...props} />
+      </div>
+    );
   },
 );
 

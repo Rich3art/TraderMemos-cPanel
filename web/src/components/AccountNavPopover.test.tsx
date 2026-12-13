@@ -47,22 +47,28 @@ describe("AccountNavPopover", () => {
     expect(useFilters.getState().accountIds).toEqual(["a1"]);
   });
 
-  it("builds a same-currency portfolio and disables other-currency rows", async () => {
+  it("switches directly from one account to another", async () => {
     const user = userEvent.setup();
+    useFilters.getState().setAccounts(["a1"]);
     wrap(<AccountNavPopover />);
 
-    await user.click(screen.getByRole("button", { name: /Account: All accounts/i }));
-    await user.click(await screen.findByRole("menuitemcheckbox", { name: /Live USD/ }));
-    await user.click(screen.getByRole("menuitemcheckbox", { name: /Paper USD/ }));
-    expect(useFilters.getState().accountIds).toEqual(["a1", "a2"]);
+    await user.click(screen.getByRole("button", { name: /Account: Live/i }));
+    await user.click(await screen.findByRole("menuitemcheckbox", { name: /Paper USD/ }));
 
-    // The EUR account can't join a USD portfolio.
-    expect(screen.getByRole("menuitemcheckbox", { name: /Euro EUR/ })).toHaveAttribute(
+    expect(useFilters.getState().accountIds).toEqual(["a2"]);
+  });
+
+  it("keeps same-currency portfolio behavior when multiple accounts are selected", async () => {
+    const user = userEvent.setup();
+    useFilters.getState().setAccounts(["a1", "a2"]);
+    wrap(<AccountNavPopover />);
+
+    await user.click(screen.getByRole("button", { name: /Account: 2 accounts/i }));
+    expect(await screen.findByRole("menuitemcheckbox", { name: /Euro EUR/ })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
 
-    // Deselecting one keeps the rest of the scope.
     await user.click(screen.getByRole("menuitemcheckbox", { name: /Live USD/ }));
     expect(useFilters.getState().accountIds).toEqual(["a2"]);
   });

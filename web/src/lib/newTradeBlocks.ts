@@ -21,6 +21,7 @@ import {
 import { buildExecutionDetails } from "./optionStrategy";
 import { parseAmountToNumber } from "./amountInput";
 import { isoToWallClock, wallClockToIso } from "./displayPrefs";
+import { marketDefaultsForSymbol } from "./marketInference";
 import { defaultOcrSymbol, filterOcrExtractBySymbol, groupOcrBySymbol } from "./ocrSymbolGroups";
 import { gradeFromInt, parseEmotionalStates } from "./tradeGrades";
 
@@ -226,7 +227,8 @@ export function symbolTradeFromOcr(
 ): SymbolTradeBlock {
   const scoped = filterOcrExtractBySymbol(extract, symbol);
   const side = scoped.side === "short" || scoped.side === "long" ? scoped.side : fallbackSide;
-  let market = "stock";
+  const inferred = marketDefaultsForSymbol(scoped.symbol || symbol);
+  let market: string = inferred.market;
   if (scoped.instrument_type === "option") market = "option";
   else if (scoped.instrument_type === "future" || scoped.instrument_type === "futures") {
     market = "future";
@@ -246,15 +248,13 @@ export function symbolTradeFromOcr(
     side,
     market,
     futuresPresetId:
-      market === "future" || market === "futures"
-        ? presetIdForSymbol(scoped.symbol || symbol)
-        : CUSTOM_PRESET_ID,
+      market === "future" || market === "futures" ? inferred.futuresPresetId : CUSTOM_PRESET_ID,
     multiplier:
       market === "option"
         ? "100"
         : market === "future"
-          ? String(multiplierForPreset(presetIdForSymbol(scoped.symbol || symbol)))
-          : "1",
+          ? inferred.multiplier
+          : inferred.multiplier,
     option_right: right,
     option_strike: contract?.strike ?? "",
     option_expiry: contract?.expiry ?? "",

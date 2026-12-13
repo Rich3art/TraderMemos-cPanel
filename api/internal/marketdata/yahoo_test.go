@@ -13,6 +13,19 @@ func TestOccUnderlying(t *testing.T) {
 	require.Equal(t, "", occUnderlying("TSLA"))
 }
 
+func TestChartSymbolNormalizesTraderSymbols(t *testing.T) {
+	require.Equal(t, "GC=F", chartSymbol(Request{Symbol: "XAUUSD"}))
+	require.Equal(t, "GC=F", chartSymbol(Request{Symbol: "xau/usd"}))
+	require.Equal(t, "SI=F", chartSymbol(Request{Symbol: "silver"}))
+	require.Equal(t, "BTC-USD", chartSymbol(Request{Symbol: "BTC"}))
+	require.Equal(t, "ETH-USD", chartSymbol(Request{Symbol: "ETHUSD"}))
+	require.Equal(t, "ES=F", chartSymbol(Request{Symbol: "ES"}))
+	require.Equal(t, "NQ=F", chartSymbol(Request{Symbol: "NQ"}))
+	require.Equal(t, "^DJI", chartSymbol(Request{Symbol: "US30"}))
+	require.Equal(t, "^IXIC", chartSymbol(Request{Symbol: "NAS100"}))
+	require.Equal(t, "EURUSD=X", chartSymbol(Request{Symbol: "eurusd", InstrumentType: "forex"}))
+}
+
 func TestDefaultInterval(t *testing.T) {
 	from := time.Date(2026, 3, 10, 9, 30, 0, 0, time.UTC)
 	require.Equal(t, "1", DefaultInterval(from, from.Add(90*time.Minute)))

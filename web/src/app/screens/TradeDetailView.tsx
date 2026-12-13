@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -41,6 +42,7 @@ import {
 } from "@/components/ui/menu";
 import { cn } from "@/lib/cn";
 import type { Setup, Tag, TradeDetail } from "@/lib/api/types";
+import { convertTradeDetailMoney, tradeCurrencies } from "@/lib/currencyConversion";
 import { fmtDateTime, fmtMoney } from "@/lib/format";
 
 import {
@@ -66,6 +68,8 @@ import {
   useUploadAttachment,
 } from "@/lib/hooks/useAttachments";
 import { useJournalPrefs } from "@/lib/journalPrefs";
+import { useCurrencyConverter } from "@/lib/hooks/useCurrencyConverter";
+import { useMoneyFx } from "@/lib/hooks/useMoneyFx";
 import { gradeFromInt, intFromGrade, TRADE_SESSIONS, type TradeGrade } from "@/lib/tradeGrades";
 import {
   JournalScreenshotUpload,
@@ -947,7 +951,7 @@ export interface TradeDetailViewProps {
 }
 
 export function TradeDetailView({
-  trade,
+  trade: rawTrade,
   loading,
   error,
   onBack,
@@ -961,6 +965,16 @@ export function TradeDetailView({
   const confirmInputId = useId();
   const computeExcursion = useComputeExcursion();
   const toast = useToastManager();
+  const { currency: displayCurrency } = useMoneyFx(rawTrade?.pnl_currency ?? "USD");
+  const moneyFx = useCurrencyConverter(
+    displayCurrency,
+    rawTrade ? tradeCurrencies([rawTrade]) : [],
+  );
+  const trade = useMemo(
+    () =>
+      rawTrade ? convertTradeDetailMoney(rawTrade, displayCurrency, moneyFx.convert) : undefined,
+    [displayCurrency, moneyFx.convert, rawTrade],
+  );
 
   // Placeholder heights mirror the real cards — summary, plan, chart — so the
   // page does not jump when the trade lands.
@@ -1211,3 +1225,5 @@ function TradeScreenshotsSection({ tradeId }: { tradeId: string }) {
     />
   );
 }
+
+

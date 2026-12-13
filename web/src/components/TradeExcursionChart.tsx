@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -15,6 +15,7 @@ import { usePrivacyMode } from "@/lib/displayPrefs";
 import { fmtMoneyCompact, fmtSignedMoney, fmtSignedMoneyCompact } from "@/lib/format";
 import { chartWindowFromTrade, defaultBarInterval, useMarketBars } from "@/lib/hooks/useMarketBars";
 import { intlLocale } from "@/lib/locale";
+import { Button } from "./ui/button";
 import { chartTheme, chartTooltipStyle, pnlTooltipValue } from "./ChartFrame";
 import { computeExcursionSeries, trimBarsToHold } from "./charts/excursionSeries";
 import { formatReplayBarTime } from "./charts/replayPnl";
@@ -75,6 +76,7 @@ export interface TradeExcursionChartProps {
  */
 export function TradeExcursionChart({ trade }: TradeExcursionChartProps) {
   usePrivacyMode();
+  const [chartLoaded, setChartLoaded] = useState(false);
   const locale = intlLocale();
   const currency = trade.pnl_currency;
 
@@ -89,7 +91,7 @@ export function TradeExcursionChart({ trade }: TradeExcursionChartProps) {
     from: window?.from,
     to: window?.to,
     interval,
-    enabled: eligible,
+    enabled: eligible && chartLoaded,
   });
 
   const bars = barsQ.data?.bars;
@@ -105,7 +107,26 @@ export function TradeExcursionChart({ trade }: TradeExcursionChartProps) {
     );
   }, [fills, bars, interval, openedAt, closedAt]);
 
+  useEffect(() => {
+    setChartLoaded(false);
+  }, [trade.id, trade.symbol, trade.opened_at, trade.closed_at]);
+
   if (!eligible || barsQ.isError) return null;
+  if (!chartLoaded) {
+    return (
+      <div className="flex min-h-[176px] flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3">
+        <div>
+          <div className="text-sm font-medium text-foreground">Excursion chart</div>
+          <div className="mt-1 text-xs text-muted-foreground">
+            Load market data to plot intra-trade MAE/MFE.
+          </div>
+        </div>
+        <Button type="button" size="sm" variant="soft" onClick={() => setChartLoaded(true)}>
+          Load excursion chart
+        </Button>
+      </div>
+    );
+  }
   if (barsQ.isLoading) return <Skeleton height="176px" />;
   if (!series || series.points.length < 2) return null;
 
