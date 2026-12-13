@@ -1,11 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { BarInterval } from "@/lib/api/market";
 import type { TradeDetail } from "@/lib/api/types";
-import {
-  defaultBarInterval,
-  isChartableSymbol,
-  useMarketBars,
-} from "@/lib/hooks/useMarketBars";
+import { defaultBarInterval, isChartableSymbol, useMarketBars } from "@/lib/hooks/useMarketBars";
 import { intlLocale } from "@/lib/locale";
 import { Modal } from "@/components/Modal";
 import { Button } from "@/components/ui/button";
@@ -51,7 +47,8 @@ export function TradeChartSection({ trade }: { trade: TradeDetail }) {
   });
 
   const showUnavailable = !chartable;
-  const showEmpty = chartLoaded && chartable && !barsQ.isLoading && (barsQ.data?.bars.length ?? 0) === 0;
+  const showEmpty =
+    chartLoaded && chartable && !barsQ.isLoading && (barsQ.data?.bars.length ?? 0) === 0;
   const canExpand = chartLoaded && chartable && !showUnavailable;
 
   const bars = chartLoaded ? barsQ.data?.bars : undefined;
@@ -117,6 +114,7 @@ export function TradeChartSection({ trade }: { trade: TradeDetail }) {
     replayActive: replay.active,
     onToggleReplay: canReplay ? () => (replay.active ? replay.exit() : replay.start()) : undefined,
     drawingTools: true,
+    targetEstimate: !trade.closed_at,
     annotationScope: { entityType: "trade" as const, entityId: trade.id },
   };
 
@@ -143,10 +141,17 @@ export function TradeChartSection({ trade }: { trade: TradeDetail }) {
             <div>
               <div className="text-sm font-medium text-foreground">Market chart</div>
               <div className="mt-1 text-xs text-muted-foreground">
-                {showUnavailable ? "Chart unavailable for this symbol." : "Load market data when you need the chart."}
+                {showUnavailable
+                  ? "Chart unavailable for this symbol."
+                  : "Load market data when you need the chart."}
               </div>
             </div>
-            <Button size="sm" variant="soft" disabled={!chartable} onClick={() => setChartLoaded(true)}>
+            <Button
+              size="sm"
+              variant="soft"
+              disabled={!chartable}
+              onClick={() => setChartLoaded(true)}
+            >
               Load chart
             </Button>
           </div>

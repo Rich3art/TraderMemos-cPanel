@@ -73,6 +73,7 @@ export function NewTradeChart({
       onIntervalChange={onIntervalChange}
       height={300}
       drawingTools
+      targetEstimate
     />
   );
 }

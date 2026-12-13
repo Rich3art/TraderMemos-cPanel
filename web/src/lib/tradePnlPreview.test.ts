@@ -1,3 +1,4 @@
+import { previewPlannedExits } from "./tradePnlPreview";
 import { describe, expect, it } from "vite-plus/test";
 import { aggregateTradePnlPreviews, previewFillNetPnls, previewTradePnl } from "./tradePnlPreview";
 
@@ -156,5 +157,25 @@ describe("previewFillNetPnls", () => {
     // Within 1¢ of IBKR row labels (+14.26 / +30.21) — fee pro-rata rounding.
     expect(pnls[1]).toBeCloseTo(14.26, 1);
     expect(pnls[6]).toBeCloseTo(30.21, 1);
+  });
+});
+
+describe("previewPlannedExits", () => {
+  const buy = { side: "buy" as const, quantity: 10, price: 100, fees: 1, commission: 0 };
+
+  it("values an open long at its target and stop", () => {
+    const planned = previewPlannedExits("long", [buy], 1, 50, 120, 95)!;
+    expect(planned.target).toEqual({ price: 120, net: 199, rMultiple: 3.98 });
+    expect(planned.stop!.net).toBe(-51);
+  });
+
+  it("flips the direction for a short", () => {
+    const sell = { ...buy, side: "sell" as const };
+    expect(previewPlannedExits("short", [sell], 1, null, 90, null)!.target!.net).toBe(99);
+  });
+
+  it("steps aside once an exit fill exists", () => {
+    const exit = { side: "sell" as const, quantity: 5, price: 110, fees: 0, commission: 0 };
+    expect(previewPlannedExits("long", [buy, exit], 1, null, 120, 95)).toBeNull();
   });
 });

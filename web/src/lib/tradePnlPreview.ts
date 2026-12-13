@@ -189,6 +189,44 @@ export function previewTradePnl(
   };
 }
 
+/** What an open trade would make if the whole position closed at one price. */
+export interface PlannedExit {
+  price: number;
+  net: number;
+  rMultiple: number | null;
+}
+
+export interface PlannedExits {
+  target: PlannedExit | null;
+  stop: PlannedExit | null;
+}
+
+/** Null once any exit fill exists — from then on the real figures are shown. */
+export function previewPlannedExits(
+  side: "long" | "short",
+  fills: PreviewFill[],
+  multiplier: number,
+  initialRisk: number | null,
+  targetPrice: number | null,
+  stopPrice: number | null,
+): PlannedExits | null {
+  const open = previewTradePnl(side, fills, multiplier, initialRisk);
+  if (open.avgEntry == null || open.avgExit != null || open.positionQty <= 0) return null;
+  const at = (price: number | null): PlannedExit | null => {
+    if (price == null || price <= 0) return null;
+    const exit: PreviewFill = {
+      side: side === "long" ? "sell" : "buy",
+      quantity: open.positionQty,
+      price,
+      fees: 0,
+      commission: 0,
+    };
+    const closed = previewTradePnl(side, [...fills, exit], multiplier, initialRisk);
+    return closed.net == null ? null : { price, net: closed.net, rMultiple: closed.rMultiple };
+  };
+  return { target: at(targetPrice), stop: at(stopPrice) };
+}
+
 /** Aggregated preview across multiple symbol trade blocks (one Save batch). */
 export interface BatchTradePnlPreview {
   symbolCount: number;

@@ -23,6 +23,7 @@ vi.mock("lightweight-charts", () => {
   };
   return {
     CandlestickSeries: {},
+    LineSeries: {},
     ColorType: { Solid: "solid" },
     createChart: vi.fn<(...args: any[]) => any>(() => chart),
     createSeriesMarkers: (...args: any[]) => createSeriesMarkers(...args),

@@ -3,6 +3,7 @@ import {
   ColorType,
   createChart,
   createSeriesMarkers,
+  LineSeries,
   type IChartApi,
   type ISeriesApi,
   type SeriesMarker,
@@ -38,6 +39,13 @@ import {
 import type { Execution } from "@/lib/api/types";
 import { chartAnnotationsApi, type ChartAnnotationScope } from "@/lib/api/chartAnnotations";
 import type { MarketBar, BarInterval } from "@/lib/api/market";
+import {
+  ATR_PERIOD,
+  atrPrecision,
+  atrSeries,
+  estimateTimeToTarget,
+  formatDurationRange,
+} from "@/lib/atr";
 import { cn } from "@/lib/cn";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { Skeleton } from "@/components/Skeleton";
@@ -74,12 +82,25 @@ type DraftDrawing = { type: PointToPointDrawingType; from: DrawingPoint; to: Dra
 const DRAWING_COLOR = "#38bdf8";
 const DRAWING_FILL = "rgba(56, 189, 248, 0.12)";
 const FIB_LEVELS = [0, 0.618, 1, 1.272, 1.618, 2.618] as const;
+const ATR_PANE_HEIGHT = 80;
+const ATR_COLOR = "#f59e0b";
+const ATR_STORAGE_KEY = "tradermemos-chart-atr";
+
+function readAtrPreference() {
+  try {
+    return localStorage.getItem(ATR_STORAGE_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
 
 export { drawingStorageKey };
 
 export function readStoredChartDrawings(symbol: string, interval: BarInterval): ChartDrawing[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(drawingStorageKey(symbol, interval)) ?? "[]") as unknown;
+    const parsed = JSON.parse(
+      localStorage.getItem(drawingStorageKey(symbol, interval)) ?? "[]",
+    ) as unknown;
     return Array.isArray(parsed) ? parsed.filter(isChartDrawing) : [];
   } catch {
     return [];
@@ -109,7 +130,9 @@ function isDrawingTool(value: string): value is DrawingTool {
 }
 
 function isPointToPointDrawingType(value: string): value is PointToPointDrawingType {
-  return ["trendline", "ray", "rectangle", "arrow", "curved-arrow", "fib-projection"].includes(value);
+  return ["trendline", "ray", "rectangle", "arrow", "curved-arrow", "fib-projection"].includes(
+    value,
+  );
 }
 
 function isChartDrawing(value: unknown): value is ChartDrawing {
@@ -122,11 +145,11 @@ function isChartDrawing(value: unknown): value is ChartDrawing {
     const maybe = d as Partial<Extract<ChartDrawing, { type: PointToPointDrawingType }>>;
     return Boolean(
       maybe.from &&
-        maybe.to &&
-        typeof maybe.from.time === "number" &&
-        typeof maybe.from.price === "number" &&
-        typeof maybe.to.time === "number" &&
-        typeof maybe.to.price === "number",
+      maybe.to &&
+      typeof maybe.from.time === "number" &&
+      typeof maybe.from.price === "number" &&
+      typeof maybe.to.time === "number" &&
+      typeof maybe.to.price === "number",
     );
   }
   return false;
@@ -185,6 +208,8 @@ export interface TradeChartProps {
   drawingTools?: boolean;
   /** Persists drawings against the authenticated setup/trade/playbook/chart context. */
   annotationScope?: ChartAnnotationScope | null;
+  /** Shows a rough time-to-target under the chart. Only useful while a trade is open. */
+  targetEstimate?: boolean;
 }
 
 export function TradeChart({
@@ -210,6 +235,7 @@ export function TradeChart({
   replayActive = false,
   drawingTools = false,
   annotationScope = null,
+  targetEstimate = false,
 }: TradeChartProps) {
   const symbol = _symbol.trim().toUpperCase();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -234,6 +260,34 @@ export function TradeChart({
   // Overlay positions come from the chart's scales, so re-render when they move.
   const [, setViewport] = useState(0);
   const [alertFor, setAlertFor] = useState<string | null>(null);
+  const atrSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const [atrOn, setAtrOn] = useState(readAtrPreference);
+  // Height of the price pane once the ATR pane sits under it.
+  const [pricePaneHeight, setPricePaneHeight] = useState<number | null>(null);
+  // Replay hides the bars still to come, so they must not feed the ATR either.
+  const shownBars = useMemo(
+    () => (replayUpTo == null ? (bars ?? []) : (bars ?? []).filter((b) => b.time < replayUpTo)),
+    [bars, replayUpTo],
+  );
+  const atrPoints = useMemo(() => atrSeries(shownBars), [shownBars]);
+  const latestAtr = atrPoints.at(-1)?.value ?? null;
+  const showAtr = atrOn && latestAtr != null;
+  const chartHeight = showAtr ? height + ATR_PANE_HEIGHT : height;
+  const estimate = useMemo(
+    () => (targetEstimate ? estimateTimeToTarget(shownBars, entryPrice, targetPrice) : null),
+    [targetEstimate, shownBars, entryPrice, targetPrice],
+  );
+
+  function toggleAtr() {
+    setAtrOn((on) => {
+      try {
+        localStorage.setItem(ATR_STORAGE_KEY, on ? "off" : "on");
+      } catch {
+        // Best-effort.
+      }
+      return !on;
+    });
+  }
 
   const showInterval = Boolean(onIntervalChange) && !(hideIntervalWhenEmpty && empty);
   const overlayMessage = loading
@@ -266,7 +320,11 @@ export function TradeChart({
       }
       setAnnotationsLoading(true);
       try {
-        const record = await chartAnnotationsApi.get<ChartDrawing>(annotationScope, symbol, interval);
+        const record = await chartAnnotationsApi.get<ChartDrawing>(
+          annotationScope,
+          symbol,
+          interval,
+        );
         if (cancelled) return;
         const serverDrawings = Array.isArray(record.drawings)
           ? record.drawings.filter(isChartDrawing)
@@ -302,7 +360,10 @@ export function TradeChart({
 
   function setChartDrawings(next: SetStateAction<ChartDrawing[]>) {
     setDrawings((prev) => {
-      const resolved = typeof next === "function" ? (next as (current: ChartDrawing[]) => ChartDrawing[])(prev) : next;
+      const resolved =
+        typeof next === "function"
+          ? (next as (current: ChartDrawing[]) => ChartDrawing[])(prev)
+          : next;
       setDrawingsDirty(true);
       setAnnotationsError("");
       return resolved;
@@ -356,7 +417,10 @@ export function TradeChart({
       return;
     }
     if (activeTool === "vertical") {
-      setChartDrawings((prev) => [...prev, { id: makeDrawingId(), type: "vertical", time: point.time }]);
+      setChartDrawings((prev) => [
+        ...prev,
+        { id: makeDrawingId(), type: "vertical", time: point.time },
+      ]);
       return;
     }
     setDraft({ type: activeTool, from: point, to: point });
@@ -400,7 +464,12 @@ export function TradeChart({
     setAnnotationsSaving(true);
     setAnnotationsError("");
     try {
-      const record = await chartAnnotationsApi.save<ChartDrawing>(annotationScope, symbol, interval, drawings);
+      const record = await chartAnnotationsApi.save<ChartDrawing>(
+        annotationScope,
+        symbol,
+        interval,
+        drawings,
+      );
       const savedDrawings = Array.isArray(record.drawings)
         ? record.drawings.filter(isChartDrawing)
         : drawings;
@@ -417,12 +486,16 @@ export function TradeChart({
     if (drawing.type === "horizontal") {
       const y = priceToY(drawing.price);
       if (y == null) return null;
-      return <line key={key} x1={0} x2="100%" y1={y} y2={y} stroke={DRAWING_COLOR} strokeWidth={1.5} />;
+      return (
+        <line key={key} x1={0} x2="100%" y1={y} y2={y} stroke={DRAWING_COLOR} strokeWidth={1.5} />
+      );
     }
     if (drawing.type === "vertical") {
       const x = timeToX(drawing.time);
       if (x == null) return null;
-      return <line key={key} x1={x} x2={x} y1={0} y2="100%" stroke={DRAWING_COLOR} strokeWidth={1.5} />;
+      return (
+        <line key={key} x1={x} x2={x} y1={0} y2="100%" stroke={DRAWING_COLOR} strokeWidth={1.5} />
+      );
     }
     const from = drawingPointToXY(drawing.from);
     const to = drawingPointToXY(drawing.to);
@@ -495,7 +568,8 @@ export function TradeChart({
       const projection = drawing.to.price - drawing.from.price;
       const lineStart = Math.min(from.x, to.x);
       const lineEnd = width > 0 ? width : "100%";
-      const labelX = width > 0 ? Math.min(Math.max(to.x + 8, 6), Math.max(width - 74, 6)) : to.x + 8;
+      const labelX =
+        width > 0 ? Math.min(Math.max(to.x + 8, 6), Math.max(width - 74, 6)) : to.x + 8;
       return (
         <g key={key}>
           <line
@@ -566,7 +640,8 @@ export function TradeChart({
       const y = priceToY(drawing.price);
       return y == null ? null : <line x1={0} x2="100%" y1={y} y2={y} {...common} />;
     }
-    if (drawing.type !== "trendline" && drawing.type !== "ray" && drawing.type !== "arrow") return null;
+    if (drawing.type !== "trendline" && drawing.type !== "ray" && drawing.type !== "arrow")
+      return null;
     const from = drawingPointToXY(drawing.from);
     const to = drawingPointToXY(drawing.to);
     if (!from || !to) return null;
@@ -631,6 +706,8 @@ export function TradeChart({
       chart.remove();
       chartRef.current = null;
       seriesRef.current = null;
+      atrSeriesRef.current = null;
+      markersRef.current = null;
       setReady(false);
     };
   }, [height]);
@@ -736,6 +813,41 @@ export function TradeChart({
     }
   }, [ready, bars, fills, interval, targetPrice, stopPrice, entryPrice, replayUpTo]);
 
+  // The ATR lives in its own pane below the candles, with its own price scale.
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!ready || !chart) return;
+    if (!showAtr) {
+      if (atrSeriesRef.current) {
+        chart.removeSeries(atrSeriesRef.current);
+        atrSeriesRef.current = null;
+        chart.applyOptions({ height });
+      }
+      setPricePaneHeight(null);
+      return;
+    }
+    chart.applyOptions({ height: chartHeight });
+    atrSeriesRef.current ??= chart.addSeries(
+      LineSeries,
+      { color: ATR_COLOR, lineWidth: 1, priceLineVisible: false, title: `ATR ${ATR_PERIOD}` },
+      1,
+    );
+    const precision = atrPrecision(latestAtr);
+    atrSeriesRef.current.applyOptions?.({
+      priceFormat: { type: "price", precision, minMove: 10 ** -precision },
+    });
+    atrSeriesRef.current.setData(
+      atrPoints.map((p) => ({ time: utcSecToChartTime(p.time), value: p.value })),
+    );
+    chart.panes?.()[1]?.setHeight(ATR_PANE_HEIGHT);
+    // Pane sizes settle on the next frame.
+    const frame = requestAnimationFrame(() => {
+      setPricePaneHeight(chart.panes?.()[0]?.getHeight() ?? null);
+      setViewport((n) => n + 1);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [ready, showAtr, atrPoints, latestAtr, height, chartHeight]);
+
   function removeDrawing(id: string) {
     setChartDrawings((prev) => prev.filter((d) => d.id !== id));
   }
@@ -745,7 +857,10 @@ export function TradeChart({
       <div className="flex flex-wrap items-center justify-between gap-2">
         {!hideHeaderLabel && <span className={sectionLabelClass}>Chart</span>}
         <div
-          className={cn("flex min-w-0 max-w-full flex-wrap items-center gap-1.5", hideHeaderLabel && "w-full justify-between")}
+          className={cn(
+            "flex min-w-0 max-w-full flex-wrap items-center gap-1.5",
+            hideHeaderLabel && "w-full justify-between",
+          )}
         >
           {showInterval && (
             <SegmentedControl
@@ -819,7 +934,9 @@ export function TradeChart({
                 variant={drawingsDirty ? "soft" : "ghost"}
                 size="sm"
                 aria-label="Save annotations"
-                title={annotationScope?.entityId ? "Save annotations" : "Annotations save with setup"}
+                title={
+                  annotationScope?.entityId ? "Save annotations" : "Annotations save with setup"
+                }
                 disabled={
                   annotationsLoading ||
                   annotationsSaving ||
@@ -829,10 +946,26 @@ export function TradeChart({
                 className="h-8 gap-1.5"
               >
                 <Save size={14} strokeWidth={1.5} aria-hidden />
-                {annotationsSaving ? "Saving..." : annotationScope?.entityId ? "Save annotations" : "Saved locally"}
+                {annotationsSaving
+                  ? "Saving..."
+                  : annotationScope?.entityId
+                    ? "Save annotations"
+                    : "Saved locally"}
               </Button>
             </div>
           )}
+          <Button
+            type="button"
+            variant={atrOn ? "secondary" : "ghost"}
+            size="sm"
+            aria-pressed={atrOn}
+            aria-label="Average true range indicator"
+            title="Average true range (14)"
+            onClick={toggleAtr}
+            className="h-8 tabular-nums"
+          >
+            ATR{showAtr ? ` ${latestAtr.toFixed(atrPrecision(latestAtr))}` : ""}
+          </Button>
           {onToggleReplay && (
             <Button
               type="button"
@@ -861,7 +994,7 @@ export function TradeChart({
           )}
         </div>
       </div>
-      <div className="relative overflow-hidden rounded-md bg-muted" style={{ height }}>
+      <div className="relative overflow-hidden rounded-md bg-muted" style={{ height: chartHeight }}>
         {loading && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-muted/80">
             <Skeleton height={`${height - 24}px`} className="mx-3 w-[calc(100%-1.5rem)]" />
@@ -893,8 +1026,11 @@ export function TradeChart({
         )}
         {drawingTools && (
           <div
+            style={
+              showAtr && pricePaneHeight ? { bottom: "auto", height: pricePaneHeight } : undefined
+            }
             className={cn(
-              "absolute inset-0 z-20",
+              "absolute inset-0 z-20 overflow-hidden",
               canDraw && activeTool !== "select" ? "cursor-crosshair" : "pointer-events-none",
             )}
             onPointerDown={handleDrawingPointerDown}
@@ -925,6 +1061,25 @@ export function TradeChart({
           </div>
         )}
       </div>
+      {estimate && (
+        <div
+          role="note"
+          aria-label="Estimated time to target"
+          className="rounded-lg bg-muted/60 p-3"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2 text-[13px] font-semibold">
+            <span>Time to reach target</span>
+            <span className="tabular-nums">
+              about {formatDurationRange(estimate.minSeconds, estimate.maxSeconds)}
+            </span>
+          </div>
+          <p className="m-0 mt-1 text-[11px] tabular-nums text-muted-foreground">
+            Target is {estimate.atrMultiple.toFixed(1)}× ATR from entry ({estimate.minBars}–
+            {estimate.maxBars} candles on {BAR_INTERVALS.find((i) => i.value === interval)?.label}).
+            An example only, not a forecast — price may never get there.
+          </p>
+        </div>
+      )}
       {drawingTools && (
         <ChartLineAlerts
           symbol={symbol}

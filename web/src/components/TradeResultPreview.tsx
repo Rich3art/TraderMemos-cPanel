@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { fmtMoney, fmtSignedMoney, fmtSignedPct } from "@/lib/format";
-import type { BatchTradePnlPreview, TradePnlPreview } from "@/lib/tradePnlPreview";
+import type { BatchTradePnlPreview, PlannedExits, TradePnlPreview } from "@/lib/tradePnlPreview";
 import { pnlColor } from "./theme-tokens";
 
 export interface TradeResultPreviewProps {
@@ -11,6 +11,8 @@ export interface TradeResultPreviewProps {
   locale: string;
   /** Optional planned risk shown as a quiet footnote. */
   initialRisk?: number | null;
+  /** Target / stop outcomes, shown while the trade has no exit fill. */
+  planned?: PlannedExits | null;
   className?: string;
 }
 
@@ -47,8 +49,11 @@ export function TradeResultPreview({
   currency,
   locale,
   initialRisk,
+  planned,
   className,
 }: TradeResultPreviewProps) {
+  const target = planned?.target ?? null;
+  const stop = planned?.stop ?? null;
   const hasEntry = preview.avgEntry != null;
   if (!hasEntry && preview.net == null) return null;
 
@@ -74,9 +79,20 @@ export function TradeResultPreview({
 
       <div className="grid grid-cols-2 gap-3 @min-[32rem]/result:grid-cols-4">
         <BentoCell label="Avg Entry">{money(preview.avgEntry)}</BentoCell>
-        <BentoCell label="Avg Exit">{money(preview.avgExit)}</BentoCell>
-        <BentoCell label="Est. P&L">
-          {preview.net == null ? (
+        <BentoCell label={target ? "Target exit" : "Avg Exit"}>
+          {money(target ? target.price : preview.avgExit)}
+        </BentoCell>
+        <BentoCell label={target ? "P&L at target" : "Est. P&L"}>
+          {target ? (
+            <span className={cn(pnlColor(target.net))}>
+              {fmtSignedMoney(target.net, currency, locale)}
+              {target.rMultiple != null ? (
+                <span className="ml-1.5 align-baseline text-[11px] font-medium text-muted-foreground">
+                  {target.rMultiple.toFixed(2)}R
+                </span>
+              ) : null}
+            </span>
+          ) : preview.net == null ? (
             <span className="text-muted-foreground">—</span>
           ) : (
             <span
@@ -111,6 +127,13 @@ export function TradeResultPreview({
           )}
         </BentoCell>
       </div>
+      {planned ? (
+        <p className="m-0 text-[11px] leading-snug text-muted-foreground">
+          Trade still open{target ? ", so the target figures are planned, not real" : ""}.
+          {stop ? ` At stop: ${fmtSignedMoney(stop.net, currency, locale)}.` : ""}
+          {target ? "" : " Add a Target to see an estimate."} Add an exit row when you close.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -129,6 +152,8 @@ export interface AfterSaveResultPreviewProps {
   locale: string;
   /** Optional planned risk shown as a quiet footnote. */
   initialRisk?: number | null;
+  /** Target outcome, shown while the trade has no exit fill. */
+  planned?: PlannedExits | null;
   className?: string;
 }
 
@@ -146,8 +171,10 @@ export function AfterSaveResultPreview({
   currency,
   locale,
   initialRisk,
+  planned,
   className,
 }: AfterSaveResultPreviewProps) {
+  const target = planned?.target ?? null;
   if (preview.avgEntry == null && preview.net == null) return null;
 
   const delta = preview.net ?? 0;
@@ -177,8 +204,17 @@ export function AfterSaveResultPreview({
       </div>
 
       <div className="grid grid-cols-1 gap-3 @min-[30rem]/aftersave:grid-cols-3">
-        <BentoCell label="Est. P&L">
-          {preview.net == null ? (
+        <BentoCell label={target ? "P&L at target" : "Est. P&L"}>
+          {target ? (
+            <span className={cn(pnlColor(target.net))}>
+              {fmtSignedMoney(target.net, currency, locale)}
+              {target.rMultiple != null ? (
+                <span className="ml-1.5 align-baseline text-[11px] font-medium text-muted-foreground">
+                  {target.rMultiple.toFixed(2)}R
+                </span>
+              ) : null}
+            </span>
+          ) : preview.net == null ? (
             <span className="text-muted-foreground">—</span>
           ) : (
             <span
