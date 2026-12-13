@@ -6,6 +6,7 @@ import { HeaderBar } from "@/components/HeaderBar";
 import { MobileNavDrawer } from "@/components/MobileNavDrawer";
 import { MobileTabBar } from "@/components/MobileTabBar";
 import { Toaster } from "@/components/Toaster";
+import { DrawingAlertWatcher } from "@/components/DrawingAlertWatcher";
 import { UnauthorizedHandler } from "@/components/UnauthorizedHandler";
 import { FxConverterModal } from "@/components/tools/FxConverterModal";
 import { KellyModal } from "@/components/tools/KellyModal";
@@ -177,6 +178,7 @@ export function AppShell() {
   return (
     <Toaster>
       <UnauthorizedHandler />
+      <DrawingAlertWatcher />
       {!authed ? <UnauthedGate /> : <AuthedShell />}
     </Toaster>
   );

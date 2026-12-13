@@ -128,7 +128,8 @@ func TestRefreshGrandfathersTokensWithoutVersionClaim(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &me))
 
 	// Same secret testServer uses; empty `pv` is what pre-upgrade tokens carry.
-	legacy, err := auth.NewJWT("test").Mint(me.ID, 24*time.Hour, auth.TokenRefresh, "")
+	j := auth.NewJWT("test")
+	legacy, err := j.MintSession(me.ID, 24*time.Hour, auth.TokenRefresh, "", j.SessionID(tok))
 	require.NoError(t, err)
 
 	rec = httptest.NewRecorder()

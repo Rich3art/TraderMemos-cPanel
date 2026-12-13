@@ -25,6 +25,8 @@ type claims struct {
 	// minted before this claim existed — Refresh treats that as "unknown", not
 	// "mismatched", so nobody is signed out by the upgrade itself.
 	Pv string `json:"pv,omitempty"`
+	// Sid names the sign-in this token belongs to; only the newest is honoured.
+	Sid string `json:"sid,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -40,9 +42,15 @@ func PasswordFingerprint(passwordHash string) string {
 }
 
 func (j *JWT) Mint(userID string, ttl time.Duration, typ, passwordVersion string) (string, error) {
+	return j.MintSession(userID, ttl, typ, passwordVersion, "")
+}
+
+// MintSession is Mint with the sign-in id stamped on the token.
+func (j *JWT) MintSession(userID string, ttl time.Duration, typ, passwordVersion, sessionID string) (string, error) {
 	c := claims{
 		Typ: typ,
 		Pv:  passwordVersion,
+		Sid: sessionID,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   userID,
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(ttl)),
@@ -71,6 +79,16 @@ func (j *JWT) ParseWithVersion(tok string, wantTyp string) (string, string, erro
 		return "", "", errors.New("wrong token type")
 	}
 	return c.Subject, c.Pv, nil
+}
+
+// SessionID returns the sign-in id of a token that has already been verified.
+func (j *JWT) SessionID(tok string) string {
+	c := &claims{}
+	if _, err := jwt.ParseWithClaims(tok, c, func(*jwt.Token) (any, error) { return j.secret, nil },
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()})); err != nil {
+		return ""
+	}
+	return c.Sid
 }
 
 func (j *JWT) Parse(tok string, wantTyp string) (string, error) {

@@ -11,6 +11,8 @@ import { tradesApi } from "@/lib/api/trades";
 import { useUI } from "@/lib/ui";
 import { NewTradeDrawer, rowsFromOcrExtract } from "./NewTradeDrawer";
 
+// The chart draws on a canvas, which jsdom does not have.
+vi.mock("../../components/charts/NewTradeChart", () => ({ NewTradeChart: () => null }));
 vi.mock("../../lib/api/executions", () => ({
   executionsApi: { create: vi.fn<() => Promise<unknown>>() },
 }));

@@ -15,6 +15,8 @@ var (
 	ErrPasswordTooShort   = errors.New("password too short")
 	ErrRegistrationClosed = errors.New("registration closed")
 	ErrSetupComplete      = errors.New("setup already complete")
+	// ErrSessionReplaced means a newer sign-in elsewhere took over the account.
+	ErrSessionReplaced = errors.New("signed in on another device")
 )
 
 type Service struct {
@@ -89,7 +91,11 @@ func (s *Service) CompleteSetup(ctx context.Context, email, password string) (st
 	if err != nil {
 		return store.User{}, Tokens{}, err
 	}
-	return u, s.mint(u.ID, u.PasswordHash), nil
+	toks, err := s.signIn(ctx, u)
+	if err != nil {
+		return store.User{}, Tokens{}, err
+	}
+	return u, toks, nil
 }
 
 func (s *Service) createUser(ctx context.Context, email, password string, isAdmin bool, emailVerified bool) (store.User, error) {
@@ -143,7 +149,11 @@ func (s *Service) Login(ctx context.Context, email, password, totpCode string) (
 			return Tokens{}, store.User{}, ErrTotpInvalid
 		}
 	}
-	return s.mint(u.ID, u.PasswordHash), u, nil
+	toks, err := s.signIn(ctx, u)
+	if err != nil {
+		return Tokens{}, store.User{}, err
+	}
+	return toks, u, nil
 }
 
 func (s *Service) Refresh(ctx context.Context, refresh string) (Tokens, error) {
@@ -162,7 +172,14 @@ func (s *Service) Refresh(ctx context.Context, refresh string) (Tokens, error) {
 	if pv != "" && pv != PasswordFingerprint(u.PasswordHash) {
 		return Tokens{}, ErrInvalidCredentials
 	}
-	return s.mint(uid, u.PasswordHash), nil
+	sid, err := currentSession(ctx, s.q, uid)
+	if err != nil {
+		return Tokens{}, ErrInvalidCredentials
+	}
+	if sid != "" && sid != s.jwt.SessionID(refresh) {
+		return Tokens{}, ErrSessionReplaced
+	}
+	return s.mint(uid, u.PasswordHash, sid), nil
 }
 
 // ChangePassword re-hashes after checking the current one. The new hash gives
@@ -193,7 +210,11 @@ func (s *Service) ChangePassword(ctx context.Context, uid, current, next string)
 	}
 	// Hand back a fresh pair so the caller who changed the password is not
 	// signed out along with everyone else.
-	return s.mint(updated.ID, updated.PasswordHash), nil
+	sid, err := currentSession(ctx, s.q, uid)
+	if err != nil {
+		return Tokens{}, err
+	}
+	return s.mint(updated.ID, updated.PasswordHash, sid), nil
 }
 
 // CreateUserAsAdmin creates a user on the owner's behalf. Unlike Register it
@@ -227,13 +248,34 @@ func (s *Service) Me(ctx context.Context, uid string) (store.User, error) {
 	return s.q.GetUserByID(ctx, uid)
 }
 
-func (s *Service) MintForUser(u store.User) Tokens {
-	return s.mint(u.ID, u.PasswordHash)
+// MintForUser signs a user in after an external identity check (Google).
+func (s *Service) MintForUser(ctx context.Context, u store.User) (Tokens, error) {
+	return s.signIn(ctx, u)
 }
 
-func (s *Service) mint(uid, passwordHash string) Tokens {
+// signIn starts a new session, which signs out every other device.
+func (s *Service) signIn(ctx context.Context, u store.User) (Tokens, error) {
+	sid := ""
+	if ss, ok := s.q.(store.SessionStore); ok {
+		sid = uuid.New().String()
+		if err := ss.SetUserSessionID(ctx, u.ID, sid); err != nil {
+			return Tokens{}, err
+		}
+	}
+	return s.mint(u.ID, u.PasswordHash, sid), nil
+}
+
+func currentSession(ctx context.Context, q any, uid string) (string, error) {
+	ss, ok := q.(store.SessionStore)
+	if !ok {
+		return "", nil
+	}
+	return ss.UserSessionID(ctx, uid)
+}
+
+func (s *Service) mint(uid, passwordHash, sid string) Tokens {
 	pv := PasswordFingerprint(passwordHash)
-	access, _ := s.jwt.Mint(uid, 15*time.Minute, TokenAccess, pv)
-	refresh, _ := s.jwt.Mint(uid, 30*24*time.Hour, TokenRefresh, pv)
+	access, _ := s.jwt.MintSession(uid, 15*time.Minute, TokenAccess, pv, sid)
+	refresh, _ := s.jwt.MintSession(uid, 30*24*time.Hour, TokenRefresh, pv, sid)
 	return Tokens{Access: access, Refresh: refresh}
 }

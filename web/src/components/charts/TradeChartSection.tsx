@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import type { BarInterval } from "@/lib/api/market";
 import type { TradeDetail } from "@/lib/api/types";
 import {
-  chartWindowFromTrade,
   defaultBarInterval,
   isChartableSymbol,
   useMarketBars,
@@ -19,6 +18,7 @@ import {
   replayCutoff,
 } from "./replayPnl";
 import { TradeChart } from "./TradeChart";
+import { readTradeChartInterval, tradeChartWindow } from "./tradeChartWindow";
 import { useReplayController } from "./useReplayController";
 
 function modalChartHeight(): number {
@@ -27,16 +27,18 @@ function modalChartHeight(): number {
 }
 
 export function TradeChartSection({ trade }: { trade: TradeDetail }) {
-  const range = useMemo(
-    () => chartWindowFromTrade(trade.opened_at, trade.closed_at),
-    [trade.opened_at, trade.closed_at],
+  const [interval, setInterval] = useState<BarInterval>(
+    () =>
+      readTradeChartInterval(trade.id) ??
+      defaultBarInterval(trade.opened_at, trade.closed_at ?? new Date().toISOString()),
   );
-  const [interval, setInterval] = useState<BarInterval>(() =>
-    defaultBarInterval(range.from, range.to),
+  const range = useMemo(
+    () => tradeChartWindow(trade.opened_at, trade.closed_at, interval),
+    [trade.opened_at, trade.closed_at, interval],
   );
   const [expanded, setExpanded] = useState(false);
   const [expandedHeight, setExpandedHeight] = useState(480);
-  const [chartLoaded, setChartLoaded] = useState(false);
+  const [chartLoaded, setChartLoaded] = useState(true);
 
   const chartable = isChartableSymbol(trade.symbol);
   const barsQ = useMarketBars({
@@ -68,13 +70,12 @@ export function TradeChartSection({ trade }: { trade: TradeDetail }) {
   );
 
   useEffect(() => {
-    setChartLoaded(false);
+    setChartLoaded(true);
     setExpanded(false);
     replay.exit();
   }, [trade.id, trade.symbol]);
 
   function handleIntervalChange(next: BarInterval) {
-    setChartLoaded(false);
     setExpanded(false);
     replay.exit();
     setInterval(next);

@@ -189,6 +189,9 @@ func (s *Server) handleRefresh(c *echo.Context) error {
 		return Fail(http.StatusBadRequest, "bad_request", "invalid body", nil)
 	}
 	toks, err := s.deps.Auth.Refresh(c.Request().Context(), in.Refresh)
+	if errors.Is(err, auth.ErrSessionReplaced) {
+		return Fail(http.StatusUnauthorized, "session_replaced", "signed in on another device", nil)
+	}
 	if err != nil {
 		return Fail(http.StatusUnauthorized, "unauthorized", "invalid refresh token", nil)
 	}

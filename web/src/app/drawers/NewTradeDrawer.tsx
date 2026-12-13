@@ -14,7 +14,16 @@ import {
   X,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import {
   Drawer,
   DrawerBody,
@@ -33,6 +42,7 @@ import { GradeControl } from "@/components/GradeControl";
 import { ModalBanner } from "@/components/Modal";
 import { OcrSetupPromptModal } from "@/components/OcrSetupPromptModal";
 import { OcrScanSummary } from "@/components/OcrSymbolGroupList";
+import { RiskRuleCheck } from "@/components/RiskRuleCheck";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { MultiSelectCombobox, type MultiSelectOption } from "@/components/MultiSelectCombobox";
 import { DatePicker } from "@/components/DatePicker";
@@ -65,6 +75,8 @@ import { useToastManager } from "@/components/Toast";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { attachmentsApi } from "@/lib/api/attachments";
 import { cashApi } from "@/lib/api/cash";
+import { chartAnnotationsApi } from "@/lib/api/chartAnnotations";
+import type { BarInterval } from "@/lib/api/market";
 import type { InstrumentSpec } from "@/lib/api/instrumentSpecs";
 import { instrumentSpecsApi } from "@/lib/api/instrumentSpecs";
 import type { TradeExtract } from "@/lib/api/ocr";
@@ -136,6 +148,8 @@ import {
   useUpdateExecution,
 } from "@/lib/hooks/useExecutions";
 import { useOcrSettings } from "@/lib/hooks/useOcrSettings";
+import { useRiskRules } from "@/lib/hooks/useRiskRules";
+import { checkTradeRisk } from "@/lib/riskCheck";
 import { isOcrVisionReady } from "@/lib/ocrVisionReady";
 import { useSetups } from "@/lib/hooks/useSetups";
 import { useTags } from "@/lib/hooks/useTags";
@@ -145,6 +159,15 @@ import { getIntlLocale, getStoredLocale } from "@/lib/locale";
 import { listTradeTemplates, saveTradeTemplate, type TradeTemplate } from "@/lib/tradeTemplates";
 import { isImportPreviewEditId } from "@/lib/importTradePreview";
 import { useUI } from "@/lib/ui";
+import {
+  hasStoredChartDrawings,
+  rememberTradeChartInterval,
+} from "@/components/charts/tradeChartWindow";
+
+// Lazy: the charting library only loads once a chart is on screen.
+const NewTradeChart = lazy(() =>
+  import("@/components/charts/NewTradeChart").then((m) => ({ default: m.NewTradeChart })),
+);
 
 const EMOTION_OPTIONS: MultiSelectOption[] = EMOTIONAL_STATES.map((s) => ({ value: s, label: s }));
 /**
@@ -199,6 +222,23 @@ function createNewTradeFormProbe() {
   return useForm({ formId: "new-trade-probe", defaultValues: defaultNewTradeFormValues() });
 }
 type NewTradeFormApi = ReturnType<typeof createNewTradeFormProbe>;
+
+/** Moves lines drawn before the trade existed onto the saved trade. */
+async function keepChartDrawings(tradeId: string, symbol: string, interval: BarInterval) {
+  rememberTradeChartInterval(tradeId, interval);
+  if (!hasStoredChartDrawings(symbol, interval)) return;
+  const { readStoredChartDrawings, clearStoredChartDrawings } = await import(
+    "@/components/charts/TradeChart"
+  );
+  const drawings = readStoredChartDrawings(symbol, interval);
+  if (drawings.length === 0) return;
+  try {
+    await chartAnnotationsApi.save({ entityType: "trade", entityId: tradeId }, symbol, interval, drawings);
+    clearStoredChartDrawings(symbol, interval);
+  } catch {
+    // The lines stay in the browser and reappear on the trade's chart.
+  }
+}
 
 function num(value: string) {
   return parseAmountToNumber(value);
@@ -527,7 +567,9 @@ function PositionSizingCalculator({
   });
   const spec: InstrumentSpec | null = specQ.data ?? null;
   const [mode, setMode] = useState<PositionSizingMode>("risk_pct");
-  const [riskPercent, setRiskPercent] = useState("1");
+  const savedRiskPct = useRiskRules().data?.default_account_risk_pct;
+  const [typedRiskPercent, setRiskPercent] = useState<string | null>(null);
+  const riskPercent = typedRiskPercent ?? String(savedRiskPct ?? 1);
   const [riskAmount, setRiskAmount] = useState("");
   const [units, setUnits] = useState("");
   const [marginAmount, setMarginAmount] = useState("");
@@ -751,6 +793,7 @@ function SymbolCard({
   onAddScreenshots,
   onRemoveScreenshot,
   onRemove,
+  onChartInterval,
 }: {
   form: NewTradeFormApi;
   block: SymbolTradeBlock;
@@ -768,7 +811,9 @@ function SymbolCard({
   onAddScreenshots: (files: File[]) => void;
   onRemoveScreenshot: (fileIndex: number) => void;
   onRemove: () => void;
+  onChartInterval: (interval: BarInterval) => void;
 }) {
+  const [chartInterval, setChartInterval] = useState<BarInterval>("D");
   const base = `trades[${index}]` as const;
   const reduceMotion = useReducedMotion();
   /**
@@ -803,6 +848,29 @@ function SymbolCard({
         ? computeInitialRisk(block.side, entry.avg, entry.qty, num(block.stop), multiplier)
         : null,
     [entry, block.side, block.stop, multiplier],
+  );
+  const riskRules = useRiskRules().data;
+  const specSymbol = block.symbol.trim().toUpperCase();
+  const specQ = useQuery({
+    queryKey: ["instrument-spec", specSymbol, block.market],
+    queryFn: () => instrumentSpecsApi.get({ symbol: specSymbol, instrument_type: block.market }),
+    enabled: Boolean(specSymbol),
+    retry: false,
+  });
+  const riskCheck = useMemo(
+    () =>
+      checkTradeRisk({
+        side: block.side,
+        accountBalance,
+        entryPrice: entry?.avg ?? null,
+        quantity: entry?.qty ?? null,
+        stopPrice: num(block.stop),
+        multiplier,
+        tickSize: specQ.data?.tick_size ?? null,
+        tickValue: specQ.data?.tick_value ?? null,
+        rules: riskRules,
+      }),
+    [block.side, block.stop, accountBalance, entry, multiplier, specQ.data, riskRules],
   );
   const preview = useMemo(
     () => previewTradePnl(block.side, parsedRows, multiplier, risk),
@@ -1081,6 +1149,20 @@ function SymbolCard({
               />
             </Field>
           </div>
+          <Suspense fallback={<div className="h-[300px] rounded-lg bg-muted" aria-label="Loading chart" />}>
+            <NewTradeChart
+              symbol={block.symbol}
+              instrumentType={block.market}
+              entryPrice={entry?.avg ?? null}
+              stopPrice={num(block.stop)}
+              targetPrice={num(block.target)}
+              interval={chartInterval}
+              onIntervalChange={(next) => {
+                setChartInterval(next);
+                onChartInterval(next);
+              }}
+            />
+          </Suspense>
           <form.Field name={`${base}.rows` as never} mode="array">
             {(rowsField) => (
               <div className="flex flex-col gap-2">
@@ -1305,6 +1387,7 @@ function SymbolCard({
               </div>
             )}
           </form.Field>
+          <RiskRuleCheck check={riskCheck} currency={currency} locale={locale} />
           <TradeResultPreview
             preview={preview}
             currency={currency}
@@ -1604,6 +1687,8 @@ export function NewTradeDrawer() {
   const prefilledEditId = useRef<string | null>(null);
   const prefilledIdeaId = useRef<string | null>(null);
   const prefilledSignalId = useRef<string | null>(null);
+  /** Bar size last chosen on each card's chart, by card key. */
+  const chartIntervals = useRef<Record<string, BarInterval>>({});
   const locale = getIntlLocale(getStoredLocale());
   const defaultValuesRef = useRef(defaultNewTradeFormValues());
   const form = useForm({
@@ -1779,6 +1864,11 @@ export function NewTradeDrawer() {
               target_price: num(block.target) ?? undefined,
               stop_price: num(block.stop) ?? undefined,
             });
+            await keepChartDrawings(
+              id,
+              block.symbol.trim().toUpperCase(),
+              chartIntervals.current[block.key] ?? "D",
+            );
             if (prefilledIdeaId.current) {
               await tradeIdeasApi.update(prefilledIdeaId.current, {
                 symbol: block.symbol.trim().toUpperCase(),
@@ -2321,6 +2411,9 @@ export function NewTradeDrawer() {
                           }))
                         }
                         onRemove={() => setRemovingKey((current) => current ?? block.key)}
+                        onChartInterval={(next) => {
+                          chartIntervals.current[block.key] = next;
+                        }}
                       />
                     </motion.div>
                   ))}

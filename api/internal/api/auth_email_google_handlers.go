@@ -173,7 +173,10 @@ func (s *Server) handleGoogleCallback(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	toks := s.deps.Auth.MintForUser(u)
+	toks, err := s.deps.Auth.MintForUser(c.Request().Context(), u)
+	if err != nil {
+		return Fail(http.StatusInternalServerError, "internal", "could not sign in", nil)
+	}
 	redirect := strings.TrimRight(publicBaseURL(c, s), "/") + "/login#access_token=" + url.QueryEscape(toks.Access) + "&refresh_token=" + url.QueryEscape(toks.Refresh)
 	return c.Redirect(http.StatusFound, redirect)
 }

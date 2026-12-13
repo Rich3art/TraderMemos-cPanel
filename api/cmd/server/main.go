@@ -13,6 +13,7 @@ import (
 	"github.com/tradermemos/api/internal/auth"
 	"github.com/tradermemos/api/internal/config"
 	"github.com/tradermemos/api/internal/db"
+	"github.com/tradermemos/api/internal/drawalerts"
 	"github.com/tradermemos/api/internal/econdata"
 	"github.com/tradermemos/api/internal/flexsync"
 	"github.com/tradermemos/api/internal/importer"
@@ -77,7 +78,7 @@ func main() {
 	}
 	var marketSvc *marketdata.Service
 	if cfg.MarketDataEnabled {
-		provider := marketdata.NewProvider(cfg.MarketDataProvider, cfg.MarketDataAPIKey)
+		provider := marketdata.WithCryptoPairs(marketdata.NewProvider(cfg.MarketDataProvider, cfg.MarketDataAPIKey))
 		marketSvc = marketdata.NewService(q, provider)
 		logger.Info("market data enabled", "provider", provider.Name())
 	}
@@ -118,7 +119,15 @@ func main() {
 	alertsSvc := alerts.NewService(q, logger, cfg.AlertsAllowPrivateWebhooks)
 	tradesSvc := trades.NewService(q)
 	tradesSvc.AfterRegroup = func(userID, _ string) { alertsSvc.TradeWritten(userID) }
+	drawingAlerts := &drawalerts.Service{
+		Store:    drawalerts.Store{DB: conn, Postgres: cfg.Driver == db.DriverPostgres},
+		Users:    q,
+		Provider: marketdata.WithCryptoPairs(marketdata.NewProvider(cfg.MarketDataProvider, cfg.MarketDataAPIKey)),
+		Deliver:  alertsSvc,
+		Log:      logger,
+	}
 	s := api.New(api.Deps{
+		DrawingAlerts:           drawingAlerts,
 		JWTSecret:               cfg.JWTSecret,
 		JWT:                     jwt,
 		Auth:                    auth.NewService(q, jwt, cfg.AllowRegistration),
@@ -172,6 +181,13 @@ func main() {
 				logger,
 			))
 		}
+		runner.Register(jobs.Job{
+			Name:         "drawing_alerts",
+			Every:        30 * time.Second,
+			InitialDelay: 10 * time.Second,
+			Timeout:      2 * time.Minute,
+			Run:          drawingAlerts.Run,
+		})
 		if cfg.JobAlertsIntervalMin > 0 {
 			runner.Register(jobs.NewAlertScan(
 				q, alertsSvc,

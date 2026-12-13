@@ -7,9 +7,11 @@ let baseUrl = "";
 let token = "";
 let refreshToken = "";
 let refreshInFlight: Promise<boolean> | null = null;
-let onUnauthorized: (() => void) | null = null;
+let onUnauthorized: ((reason?: string) => void) | null = null;
+/** Why the last refresh was refused, so the sign-out message can say so. */
+let refreshFailureCode: string | undefined;
 
-export function setUnauthorizedHandler(handler: (() => void) | null) {
+export function setUnauthorizedHandler(handler: ((reason?: string) => void) | null) {
   onUnauthorized = handler;
 }
 
@@ -154,6 +156,15 @@ export class ApiError extends Error {
 function tryRefresh(): Promise<boolean> {
   if (!refreshInFlight) {
     refreshInFlight = (async () => {
+      refreshFailureCode = undefined;
+      // Another tab of this browser may have signed in again: use its tokens
+      // rather than presenting ours, which are now stale.
+      const storedRefresh = tryStorage()?.getItem("tm_refresh");
+      if (storedRefresh && refreshToken && storedRefresh !== refreshToken) {
+        refreshToken = storedRefresh;
+        token = tryStorage()?.getItem("tm_token") ?? "";
+        return true;
+      }
       const rt = getRefreshToken();
       if (!rt) return false;
       try {
@@ -162,7 +173,11 @@ function tryRefresh(): Promise<boolean> {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ refresh_token: rt }),
         });
-        if (!res.ok) return false;
+        if (!res.ok) {
+          const failed = await res.json().catch(() => ({}));
+          refreshFailureCode = failed?.error?.code;
+          return false;
+        }
         const body = await res.json().catch(() => ({}));
         if (!body?.access_token) return false;
         setTokens(body.access_token, body.refresh_token ?? rt);
@@ -200,7 +215,7 @@ export async function apiFetch<T = unknown>(
       if (!retried && (await tryRefresh())) {
         return apiFetch<T>(path, opts, true);
       }
-      onUnauthorized?.();
+      onUnauthorized?.(refreshFailureCode);
     }
     const e = body?.error ?? {};
     throw new ApiError(res.status, e.code ?? "error", e.message ?? res.statusText);
@@ -234,7 +249,7 @@ export async function apiRawGet(path: string, retried = false): Promise<Response
     if (!retried && (await tryRefresh())) {
       return apiRawGet(path, true);
     }
-    onUnauthorized?.();
+    onUnauthorized?.(refreshFailureCode);
   }
   return res;
 }

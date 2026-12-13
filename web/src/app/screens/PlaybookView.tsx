@@ -30,6 +30,7 @@ import { tradeIdeasApi } from "@/lib/api/tradeIdeas";
 import type { BarInterval } from "@/lib/api/market";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import type { BreakGroup, Setup, Trade } from "@/lib/api/types";
+import { rayEnd } from "@/components/charts/rayGeometry";
 import type { ChartDrawing } from "@/components/charts/TradeChart";
 import { cn } from "@/lib/cn";
 import { usePrivacyMode } from "@/lib/displayPrefs";
@@ -994,6 +995,10 @@ function AnnotationPreviewOverlay({ drawings }: { drawings: ChartDrawing[] }) {
         const y1 = y(drawing.from.price);
         const x2 = x(drawing.to.time);
         const y2 = y(drawing.to.price);
+        if (drawing.type === "ray") {
+          const end = rayEnd({ x: x1, y: y1 }, { x: x2, y: y2 });
+          return <line key={drawing.id} x1={x1} y1={y1} x2={end.x} y2={end.y} stroke={lineColor} strokeWidth="2" />;
+        }
         if (drawing.type === "rectangle") {
           return (
             <rect

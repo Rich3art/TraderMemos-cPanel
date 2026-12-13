@@ -13,6 +13,7 @@ import {
   ArrowUpRight,
   ChartCandlestick,
   Maximize2,
+  MoveUpRight,
   MousePointer2,
   MoveHorizontal,
   MoveVertical,
@@ -43,6 +44,9 @@ import { Skeleton } from "@/components/Skeleton";
 import { Button } from "@/components/ui/button";
 import { barsToCandlestickData } from "./barsToCandlestickData";
 import { utcSecToChartTime } from "./chartTime";
+import { drawingStorageKey } from "./tradeChartWindow";
+import { ChartLineAlerts } from "./ChartLineAlerts";
+import { rayEnd } from "./rayGeometry";
 import { BAR_INTERVALS, tradeChartTheme } from "./tradeChartTheme";
 
 /** The fill fields the chart draws — synthetic backtest fills qualify too. */
@@ -50,6 +54,7 @@ export type ChartFill = Pick<Execution, "side" | "quantity" | "price" | "execute
 
 type PointToPointDrawingType =
   | "trendline"
+  | "ray"
   | "rectangle"
   | "arrow"
   | "curved-arrow"
@@ -69,11 +74,8 @@ type DraftDrawing = { type: PointToPointDrawingType; from: DrawingPoint; to: Dra
 const DRAWING_COLOR = "#38bdf8";
 const DRAWING_FILL = "rgba(56, 189, 248, 0.12)";
 const FIB_LEVELS = [0, 0.618, 1, 1.272, 1.618, 2.618] as const;
-const DRAWING_STORAGE_PREFIX = "tradermemos-chart-drawings:";
 
-export function drawingStorageKey(symbol: string, interval: BarInterval) {
-  return `${DRAWING_STORAGE_PREFIX}${symbol.trim().toUpperCase()}:${interval}`;
-}
+export { drawingStorageKey };
 
 export function readStoredChartDrawings(symbol: string, interval: BarInterval): ChartDrawing[] {
   try {
@@ -96,6 +98,7 @@ function isDrawingTool(value: string): value is DrawingTool {
   return [
     "select",
     "trendline",
+    "ray",
     "horizontal",
     "vertical",
     "rectangle",
@@ -106,7 +109,7 @@ function isDrawingTool(value: string): value is DrawingTool {
 }
 
 function isPointToPointDrawingType(value: string): value is PointToPointDrawingType {
-  return ["trendline", "rectangle", "arrow", "curved-arrow", "fib-projection"].includes(value);
+  return ["trendline", "ray", "rectangle", "arrow", "curved-arrow", "fib-projection"].includes(value);
 }
 
 function isChartDrawing(value: unknown): value is ChartDrawing {
@@ -221,10 +224,16 @@ export function TradeChart({
   const [activeTool, setActiveTool] = useState<DrawingTool>("select");
   const [drawings, setDrawings] = useState<ChartDrawing[]>([]);
   const [draft, setDraft] = useState<DraftDrawing | null>(null);
+  // Which symbol and interval `drawings` were loaded for. Until it matches,
+  // writing them out would replace the stored drawings with the wrong list.
+  const [loadedKey, setLoadedKey] = useState("");
   const [drawingsDirty, setDrawingsDirty] = useState(false);
   const [annotationsLoading, setAnnotationsLoading] = useState(false);
   const [annotationsSaving, setAnnotationsSaving] = useState(false);
   const [annotationsError, setAnnotationsError] = useState("");
+  // Overlay positions come from the chart's scales, so re-render when they move.
+  const [, setViewport] = useState(0);
+  const [alertFor, setAlertFor] = useState<string | null>(null);
 
   const showInterval = Boolean(onIntervalChange) && !(hideIntervalWhenEmpty && empty);
   const overlayMessage = loading
@@ -251,6 +260,7 @@ export function TradeChart({
       setAnnotationsError("");
       if (!annotationScope?.entityId) {
         setDrawings(readStoredChartDrawings(symbol, interval));
+        setLoadedKey(drawingKey);
         setDrawingsDirty(false);
         return;
       }
@@ -263,10 +273,12 @@ export function TradeChart({
           : [];
         const fallbackDrawings = readStoredChartDrawings(symbol, interval);
         setDrawings(serverDrawings.length > 0 ? serverDrawings : fallbackDrawings);
+        setLoadedKey(drawingKey);
         setDrawingsDirty(serverDrawings.length === 0 && fallbackDrawings.length > 0);
       } catch {
         if (cancelled) return;
         setDrawings(readStoredChartDrawings(symbol, interval));
+        setLoadedKey(drawingKey);
         setDrawingsDirty(false);
         setAnnotationsError("Could not load saved annotations.");
       } finally {
@@ -280,13 +292,13 @@ export function TradeChart({
   }, [annotationEntityKey, drawingKey, drawingTools, interval, symbol]);
 
   useEffect(() => {
-    if (!drawingTools) return;
+    if (!drawingTools || loadedKey !== drawingKey) return;
     try {
       localStorage.setItem(drawingKey, JSON.stringify(drawings));
     } catch {
       // Local drawing persistence is best-effort.
     }
-  }, [drawingKey, drawingTools, drawings]);
+  }, [drawingKey, drawingTools, drawings, loadedKey]);
 
   function setChartDrawings(next: SetStateAction<ChartDrawing[]>) {
     setDrawings((prev) => {
@@ -431,6 +443,21 @@ export function TradeChart({
         />
       );
     }
+    if (drawing.type === "ray") {
+      const end = rayEnd(from, to);
+      return (
+        <line
+          key={key}
+          data-drawing="ray"
+          x1={from.x}
+          y1={from.y}
+          x2={end.x}
+          y2={end.y}
+          stroke={DRAWING_COLOR}
+          strokeWidth={1.8}
+        />
+      );
+    }
     if (drawing.type === "arrow") {
       return (
         <line
@@ -525,6 +552,28 @@ export function TradeChart({
     );
   }
 
+  /** A wide invisible stroke over a line: click it to add an alert. */
+  function renderHitArea(drawing: ChartDrawing) {
+    if (activeTool !== "select") return null;
+    const common = {
+      stroke: "transparent",
+      strokeWidth: 10,
+      className: "pointer-events-auto cursor-pointer",
+      onClick: () => setAlertFor(drawing.id),
+      "data-hit": drawing.type,
+    };
+    if (drawing.type === "horizontal") {
+      const y = priceToY(drawing.price);
+      return y == null ? null : <line x1={0} x2="100%" y1={y} y2={y} {...common} />;
+    }
+    if (drawing.type !== "trendline" && drawing.type !== "ray" && drawing.type !== "arrow") return null;
+    const from = drawingPointToXY(drawing.from);
+    const to = drawingPointToXY(drawing.to);
+    if (!from || !to) return null;
+    const end = drawing.type === "ray" ? rayEnd(from, to) : to;
+    return <line x1={from.x} y1={from.y} x2={end.x} y2={end.y} {...common} />;
+  }
+
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -565,6 +614,8 @@ export function TradeChart({
 
     chartRef.current = chart;
     seriesRef.current = series;
+    const redraw = () => setViewport((n) => n + 1);
+    chart.timeScale().subscribeVisibleLogicalRangeChange?.(redraw);
     fitKeyRef.current = null;
     setReady(true);
 
@@ -576,6 +627,7 @@ export function TradeChart({
 
     return () => {
       ro.disconnect();
+      chart.timeScale().unsubscribeVisibleLogicalRangeChange?.(redraw);
       chart.remove();
       chartRef.current = null;
       seriesRef.current = null;
@@ -684,12 +736,16 @@ export function TradeChart({
     }
   }, [ready, bars, fills, interval, targetPrice, stopPrice, entryPrice, replayUpTo]);
 
+  function removeDrawing(id: string) {
+    setChartDrawings((prev) => prev.filter((d) => d.id !== id));
+  }
+
   return (
     <div className={cn("flex flex-col gap-2", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         {!hideHeaderLabel && <span className={sectionLabelClass}>Chart</span>}
         <div
-          className={cn("flex items-center gap-1.5", hideHeaderLabel && "w-full justify-between")}
+          className={cn("flex min-w-0 max-w-full flex-wrap items-center gap-1.5", hideHeaderLabel && "w-full justify-between")}
         >
           {showInterval && (
             <SegmentedControl
@@ -699,9 +755,9 @@ export function TradeChart({
             />
           )}
           {drawingTools && (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
               <div
-                className="flex items-center gap-1 rounded-md bg-muted/70 p-1"
+                className="flex max-w-full flex-wrap items-center gap-1 rounded-md bg-muted/70 p-1"
                 role="group"
                 aria-labelledby={drawingButtonGroupId}
               >
@@ -712,6 +768,7 @@ export function TradeChart({
                   [
                     ["select", MousePointer2, "Select or pan chart"],
                     ["trendline", Slash, "Draw trendline"],
+                    ["ray", MoveUpRight, "Draw ray"],
                     ["horizontal", MoveHorizontal, "Draw horizontal level"],
                     ["vertical", MoveVertical, "Draw vertical marker"],
                     ["rectangle", Square, "Draw rectangle"],
@@ -860,11 +917,24 @@ export function TradeChart({
                 </marker>
               </defs>
               {drawings.map((d) => renderDrawing(d, d.id))}
+              {drawings.map((d) => (
+                <g key={`hit-${d.id}`}>{renderHitArea(d)}</g>
+              ))}
               {draft && renderDrawing(draft, "draft")}
             </svg>
           </div>
         )}
       </div>
+      {drawingTools && (
+        <ChartLineAlerts
+          symbol={symbol}
+          interval={interval}
+          drawings={drawings}
+          openFor={alertFor}
+          onOpenForChange={setAlertFor}
+          onRemoveDrawing={removeDrawing}
+        />
+      )}
     </div>
   );
 }

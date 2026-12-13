@@ -66,6 +66,13 @@ func Middleware(j *JWT, users UserStore, tokens TokenStore) echo.MiddlewareFunc 
 					return echo.NewHTTPError(http.StatusUnauthorized, "invalid token")
 				}
 			}
+			sid, err := currentSession(c.Request().Context(), users, uid)
+			if err != nil {
+				return echo.NewHTTPError(http.StatusInternalServerError, "could not check session")
+			}
+			if sid != "" && sid != j.SessionID(raw) {
+				return echo.NewHTTPError(http.StatusUnauthorized, ErrSessionReplaced.Error())
+			}
 			c.Set(userKey, uid)
 			return next(c)
 		}

@@ -9,14 +9,18 @@ export function UnauthorizedHandler() {
   const signOut = useAuth((s) => s.signOut);
 
   useEffect(() => {
-    setUnauthorizedHandler(() => {
+    setUnauthorizedHandler((reason) => {
       const wasAuthed = useAuth.getState().authed;
       signOut();
       if (wasAuthed) {
-        toast.add({
-          title: "Session expired",
-          description: "Sign in again to continue.",
-        });
+        toast.add(
+          reason === "session_replaced"
+            ? {
+                title: "Signed out",
+                description: "Your account was signed in on another device.",
+              }
+            : { title: "Session expired", description: "Sign in again to continue." },
+        );
       }
     });
     return () => setUnauthorizedHandler(null);
