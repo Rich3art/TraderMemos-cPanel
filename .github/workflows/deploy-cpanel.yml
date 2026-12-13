@@ -1,0 +1,175 @@
+name: Deploy to cPanel
+
+on:
+  push:
+    branches:
+      - tradermemo-main
+
+permissions:
+  contents: read
+
+# Never run two deploys at once, and never cancel one halfway through.
+concurrency:
+  group: deploy-cpanel
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: api/go.mod
+          cache-dependency-path: api/go.sum
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.node-version
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Test API
+        working-directory: api
+        run: go test ./...
+
+      - name: Build API
+        working-directory: api
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        # No VCS stamp or local paths, so unchanged source gives an identical
+        # binary and the server is not restarted for web-only changes.
+        run: go build -trimpath -buildvcs=false -ldflags "-s -w" -o ../release/bin/server ./cmd/server
+
+      - name: Build web
+        env:
+          VITE_API: /api/v1
+        run: |
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web build
+          mkdir -p release/web
+          cp -R web/dist/. release/web/
+
+      - name: Package
+        run: tar -czf release.tar.gz -C release bin web
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: release.tar.gz
+          retention-days: 7
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+
+      - name: Install sshpass
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq sshpass
+
+      - name: Pin the server's host key
+        env:
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$KNOWN_HOSTS" ]; then
+            echo "::error::Add the DEPLOY_KNOWN_HOSTS secret before deploying."
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Upload and install
+        env:
+          SSHPASS: ${{ secrets.DEPLOY_PASSWORD }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+        run: |
+          set -euo pipefail
+          opts=(-o StrictHostKeyChecking=yes -o PreferredAuthentications=password
+                -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 -o LogLevel=ERROR)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+
+          cat > install.sh <<'REMOTE'
+          set -euo pipefail
+          umask 022
+          app=/home/thesite1/tradermemos-app
+          backups=/home/thesite1/tradermemos-backups
+          stage="$app/.deploy"
+          stamp=$(date +%Y%m%d-%H%M%S)
+
+          test -f "$app/server.js"
+          test -d "$app/web"
+
+          rm -rf "$stage/new"
+          mkdir -p "$stage/new"
+          (umask 077; mkdir -p "$backups")
+          tar -xzf "$stage/release.tar.gz" -C "$stage/new"
+          test -s "$stage/new/web/index.html"
+          test -s "$stage/new/bin/server"
+
+          # 1. Back up the live web/ directory.
+          tar -czf "$backups/web-$stamp.tar.gz" -C "$app" web
+          echo "Backed up web to web-$stamp.tar.gz"
+
+          # 2. Swap in the new web/.
+          rm -rf "$stage/web.old"
+          mv "$app/web" "$stage/web.old"
+          mv "$stage/new/web" "$app/web"
+          echo "Web updated"
+
+          # 3. Replace the API and restart only if the binary differs.
+          if cmp -s "$stage/new/bin/server" "$app/bin/server"; then
+            echo "API unchanged, not restarting"
+          else
+            # A new API may migrate the database, so copy it and the old binary first.
+            db="$app/data/tradermemos.db"
+            if [ -f "$db" ]; then
+              if command -v sqlite3 >/dev/null; then
+                sqlite3 "$db" ".backup '$backups/db-$stamp.db'"
+              else
+                for s in "" -wal -shm; do
+                  if [ -f "$db$s" ]; then cp -p "$db$s" "$backups/db-$stamp.db$s"; fi
+                done
+              fi
+              echo "Backed up database"
+            fi
+            cp -p "$app/bin/server" "$backups/server-$stamp"
+            install -m 755 "$stage/new/bin/server" "$app/bin/server.new"
+            mv -f "$app/bin/server.new" "$app/bin/server"
+            mkdir -p "$app/tmp"
+            touch "$app/tmp/restart.txt"
+            echo "API updated, restart requested"
+          fi
+
+          # Keep the 10 newest backups of each kind.
+          for kind in web- db- server-; do
+            ls -1t "$backups/$kind"* 2>/dev/null | tail -n +11 | xargs -r rm -f --
+          done
+          rm -rf "$stage/new" "$stage/web.old" "$stage/release.tar.gz"
+          REMOTE
+
+          sshpass -e ssh "${opts[@]}" -p "$DEPLOY_PORT" "$target" \
+            'mkdir -p /home/thesite1/tradermemos-app/.deploy'
+          sshpass -e scp "${opts[@]}" -P "$DEPLOY_PORT" release.tar.gz \
+            "$target:/home/thesite1/tradermemos-app/.deploy/release.tar.gz"
+          sshpass -e ssh "${opts[@]}" -p "$DEPLOY_PORT" "$target" 'bash -s' < install.sh
+
+      - name: Check the live site
+        run: |
+          curl -fsS --retry 10 --retry-delay 6 --retry-all-errors --max-time 20 \
+            https://journal.ranksmedia.com/healthz
+          echo
+          tar -xzf release.tar.gz web/index.html
+          curl -fsS --max-time 20 https://journal.ranksmedia.com/ | cmp - web/index.html \
+            || { echo "::error::The live page is not the one just built."; exit 1; }
