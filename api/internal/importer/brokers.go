@@ -17,6 +17,8 @@ type BrokerPreset struct {
 	// Quantities are lots (FX/CFD platforms) — fills resolve a per-symbol
 	// contract size (LotContractSize) instead of the conventional multiplier.
 	LotSized bool
+	// Symbols carry an exchange prefix ("NASDAQ:AAPL") to drop on import.
+	StripExchange bool
 	// All of these (lowercased) must be present for the preset to match.
 	// Chosen to be distinctive enough that generic CSVs never collide.
 	signature []string
@@ -24,6 +26,25 @@ type BrokerPreset struct {
 }
 
 var brokerPresets = []BrokerPreset{
+	{
+		// Trading Panel → Order history download. One row per order; only filled
+		// rows carry a fill price, and cancelled ones are skipped by status.
+		// TradingView does not publish the column list, so only the two most
+		// distinctive headers are required to match.
+		Key:           "tradingview",
+		Name:          "TradingView (Order history)",
+		TZ:            "UTC",
+		StripExchange: true,
+		signature:     []string{"fill price", "placing time"},
+		fields: map[string][]string{
+			"symbol":      {"symbol"},
+			"side":        {"side"},
+			"quantity":    {"qty", "quantity", "filled qty"},
+			"price":       {"fill price"},
+			"executed_at": {"closing time", "placing time"},
+			"commission":  {"commission"},
+		},
+	},
 	{
 		Key:       "ibkr",
 		Name:      "Interactive Brokers (Flex/Activity)",
@@ -192,6 +213,32 @@ func MatchBroker(headers []string) (name string, mapping map[string]string, tz s
 func LotSizedBroker(headers []string) bool {
 	p, _, ok := matchPreset(headers)
 	return ok && p.LotSized
+}
+
+// ExchangePrefixed reports whether the headers match a preset whose symbols
+// carry an exchange prefix.
+func ExchangePrefixed(headers []string) bool {
+	p, _, ok := matchPreset(headers)
+	return ok && p.StripExchange
+}
+
+// TradingViewInstrumentType labels stablecoin pairs ("SOLUSDT", "BTCUSDC.P")
+// as crypto, which the symbol alone would otherwise leave as a stock.
+func TradingViewInstrumentType(symbol string) string {
+	s := strings.TrimSuffix(strings.ToUpper(symbol), ".P")
+	if (strings.HasSuffix(s, "USDT") || strings.HasSuffix(s, "USDC")) && len(s) > 4 {
+		return "crypto"
+	}
+	return ParseInstrumentType("", symbol)
+}
+
+// StripExchangePrefix turns "NASDAQ:AAPL" into "AAPL".
+func StripExchangePrefix(symbol string) string {
+	s := strings.TrimSpace(symbol)
+	if i := strings.LastIndex(s, ":"); i >= 0 && i < len(s)-1 {
+		return s[i+1:]
+	}
+	return s
 }
 
 func matchPreset(headers []string) (BrokerPreset, map[string]string, bool) {

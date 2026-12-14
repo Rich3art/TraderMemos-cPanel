@@ -221,6 +221,7 @@ func (s *Server) routes() {
 	s.publicWhopRoutes(public)
 	s.publicPaystackRoutes(public)
 	s.publicStripeRoutes(public)
+	s.publicTradeWebhookRoutes(public)
 
 	protected := v1.Group("")
 	if s.deps.JWT != nil {
@@ -243,6 +244,7 @@ func (s *Server) routes() {
 	s.settingsRoutes(protected)
 	s.alertRoutes(protected)
 	s.drawingAlertRoutes(protected)
+	s.tradeWebhookRoutes(protected)
 	s.noteRoutes(protected)
 	s.textTemplateRoutes(protected)
 	s.feedbackRoutes(protected)

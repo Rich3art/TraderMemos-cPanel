@@ -11,7 +11,7 @@ import {
   RefreshCw,
   Upload,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { BrokerMark } from "@/components/BrokerMark";
 import { BrokerSteps } from "@/components/BrokerSteps";
 import { Card } from "@/components/Card";
@@ -141,6 +141,11 @@ const IMPORT_FORMATS: FormatNote[] = [
     icon: FileText,
     name: "MT4 / MT5 statement",
     body: "MetaTrader Trade History Report (.xlsx or .html) or MT4 Statement (.html). Deals import as fills in broker server time (EET) — adjust the timezone before confirming if your broker differs.",
+  },
+  {
+    icon: FileText,
+    name: "TradingView CSV",
+    body: "Order history download from the Trading Panel. Filled orders import; cancelled ones are skipped. Check the timezone before confirming.",
   },
   {
     icon: FileJson,
@@ -1108,6 +1113,8 @@ export interface ImportViewProps {
   /** Broker chosen in the Connect flow — swaps the guidance for its export steps. */
   brokerKey?: string;
   onChangeBroker?: () => void;
+  /** Extra cards under the upload step, such as other ways to send trades in. */
+  extra?: ReactNode;
 }
 
 /**
@@ -1148,6 +1155,7 @@ export function ImportView({
   onLogTrade,
   brokerKey,
   onChangeBroker,
+  extra,
 }: ImportViewProps) {
   const broker = findBroker(brokerKey);
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -1292,6 +1300,8 @@ export function ImportView({
               )}
             </div>
           )}
+
+          {step === 1 && extra}
 
           {step === 2 && preview && (
             <div className="w-full">

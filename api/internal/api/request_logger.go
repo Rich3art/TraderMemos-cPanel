@@ -119,7 +119,11 @@ func pathParams(c *echo.Context) map[string]string {
 	}
 	out := make(map[string]string, len(values))
 	for _, pv := range values {
-		if pv.Value != "" {
+		switch {
+		case pv.Value == "":
+		case pv.Name == "hook": // a webhook secret; never written to the log
+			out[pv.Name] = "redacted"
+		default:
 			out[pv.Name] = pv.Value
 		}
 	}

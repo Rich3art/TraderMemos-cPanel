@@ -2,6 +2,7 @@ package importer
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"strconv"
@@ -20,6 +21,8 @@ type Generic struct {
 	// Quantities are lots (FX/CFD platforms), not units/shares — resolve the
 	// contract size per symbol instead of the conventional multiplier.
 	lotSized bool
+	// Drop the "EXCHANGE:" prefix from symbols (TradingView exports).
+	stripExchange bool
 }
 
 func NewGeneric(mapping map[string]string) *Generic {
@@ -43,6 +46,12 @@ func (g *Generic) WithSourceTZ(tz string) *Generic {
 // contract size from the symbol (EURUSD → 100k) instead of defaulting to 1.
 func (g *Generic) WithLotSizedQuantity(lots bool) *Generic {
 	g.lotSized = lots
+	return g
+}
+
+// WithExchangePrefixStripped imports "NASDAQ:AAPL" as "AAPL".
+func (g *Generic) WithExchangePrefixStripped(strip bool) *Generic {
+	g.stripExchange = strip
 	return g
 }
 
@@ -78,7 +87,16 @@ func (g *Generic) ParseRows(rows []map[string]string) ParseResult {
 			res.Executions = append(res.Executions, exs...)
 			continue
 		}
+		if g.stripExchange {
+			if h := g.mapping["symbol"]; row[h] != "" {
+				row = maps.Clone(row)
+				row[h] = StripExchangePrefix(row[h])
+			}
+		}
 		ex, err := g.parseRow(row)
+		if g.stripExchange && g.mapping["instrument_type"] == "" && err == nil {
+			ex.InstrumentType = TradingViewInstrumentType(ex.Symbol)
+		}
 		if err != nil {
 			res.Errors = append(res.Errors, RowError{Row: i + 1, Message: err.Error()})
 			continue

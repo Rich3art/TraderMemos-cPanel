@@ -190,6 +190,11 @@ func (s *Server) handleImportPreview(c *echo.Context) error {
 			maps.Copy(suggested, presetMap)
 			detectedBroker = name
 			suggestedTZ = presetTZ
+			if importer.ExchangePrefixed(loaded.Headers) {
+				// One order per row: "Closing Time" is when it filled, not the
+				// close of a position.
+				delete(suggested, "close_time")
+			}
 		}
 	}
 	if suggested["open_time"] != "" && suggested["close_time"] != "" {
@@ -445,6 +450,7 @@ func (s *Server) finishImportCommit(c *echo.Context, uid string, batch store.Imp
 		}
 		parsed = importer.NewGeneric(mapping).WithSourceTZ(sourceTZ).
 			WithLotSizedQuantity(importer.LotSizedBroker(loaded.Headers)).
+			WithExchangePrefixStripped(importer.ExchangePrefixed(loaded.Headers)).
 			ParseRows(loaded.Rows)
 		parsed.Format = "executions"
 	}

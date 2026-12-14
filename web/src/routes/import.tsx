@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ImportView } from "@/app/screens/ImportView";
+import { TradingViewWebhookCard } from "@/components/TradingViewWebhookCard";
 import { findBroker } from "@/lib/brokers";
 import { useAccounts } from "@/lib/hooks/useAccounts";
 import { useImportCommit, useImportPreview } from "@/lib/hooks/useImports";
@@ -57,6 +58,12 @@ function ImportPage() {
       }}
       onLogTrade={() => openModal("new-trade")}
       onChangeBroker={() => void navigate({ to: "/connect" })}
+      extra={
+        <TradingViewWebhookCard
+          accounts={accountsQ.data ?? []}
+          defaultAccountId={account ?? filterAccountId}
+        />
+      }
     />
   );
 }

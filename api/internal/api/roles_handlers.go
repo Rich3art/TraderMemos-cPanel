@@ -385,6 +385,7 @@ func requiredPermission(c *echo.Context) string {
 		return "trade_ideas.view"
 	case strings.HasPrefix(path, "/api/v1/trades"),
 		strings.HasPrefix(path, "/api/v1/executions"),
+		strings.HasPrefix(path, "/api/v1/trade-webhooks"),
 		strings.HasPrefix(path, "/api/v1/cash"),
 		strings.HasPrefix(path, "/api/v1/imports"),
 		strings.HasPrefix(path, "/api/v1/exports"),
